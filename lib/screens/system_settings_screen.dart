@@ -1,9 +1,6 @@
 // lib/screens/system_settings_screen.dart
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:parse_server_sdk/parse_server_sdk.dart';
-import 'package:intl/intl.dart';
-import 'dart:math';
 import 'dart:ui' as ui;
 
 class SystemSettingsScreen extends StatefulWidget {
@@ -14,306 +11,305 @@ class SystemSettingsScreen extends StatefulWidget {
 }
 
 class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
-  bool _isCodeSystemEnabled = true;
+  final _formKey = GlobalKey<FormState>();
+  
+  // أسعار الاشتراكات
+  final TextEditingController _monthlyPriceController = TextEditingController();
+  final TextEditingController _quarterlyPriceController = TextEditingController();
+  final TextEditingController _halfYearPriceController = TextEditingController();
+  final TextEditingController _yearlyPriceController = TextEditingController();
+  
+  // الإعدادات المالية
+  final TextEditingController _taxRateController = TextEditingController();
+  final TextEditingController _salaryController = TextEditingController();
+  final TextEditingController _minStockController = TextEditingController();
+  final TextEditingController _lateFeeController = TextEditingController();
+  
+  // إضافة موظف جديد
+  final TextEditingController _employeeNameController = TextEditingController();
+  final TextEditingController _employeeEmailController = TextEditingController();
+  final TextEditingController _employeePasswordController = TextEditingController();
+  final TextEditingController _employeePhoneController = TextEditingController();
+  final TextEditingController _employeeSalaryController = TextEditingController();
+  
+  List<ParseObject> _employees = [];
   bool _isLoading = true;
-  List<ParseObject> _activationCodes = [];
-  Map<String, dynamic> _systemStats = {};
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
     _loadSettings();
+    _loadEmployees();
+  }
+
+  @override
+  void dispose() {
+    _monthlyPriceController.dispose();
+    _quarterlyPriceController.dispose();
+    _halfYearPriceController.dispose();
+    _yearlyPriceController.dispose();
+    _taxRateController.dispose();
+    _salaryController.dispose();
+    _minStockController.dispose();
+    _lateFeeController.dispose();
+    _employeeNameController.dispose();
+    _employeeEmailController.dispose();
+    _employeePasswordController.dispose();
+    _employeePhoneController.dispose();
+    _employeeSalaryController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSettings() async {
+    try {
+      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      if (currentUser == null) return;
+
+      final query = QueryBuilder<ParseObject>(ParseObject('SystemSettings'))
+        ..whereEqualTo('tenantAdmin', currentUser.toPointer());
+
+      final response = await query.query();
+
+      if (response.success && response.results != null && response.results!.isNotEmpty) {
+        final settings = response.results!.first as ParseObject;
+        setState(() {
+          _monthlyPriceController.text = settings.get<num>('monthlyPrice')?.toString() ?? '100';
+          _quarterlyPriceController.text = settings.get<num>('quarterlyPrice')?.toString() ?? '280';
+          _halfYearPriceController.text = settings.get<num>('halfYearPrice')?.toString() ?? '500';
+          _yearlyPriceController.text = settings.get<num>('yearlyPrice')?.toString() ?? '900';
+          _taxRateController.text = settings.get<num>('taxRate')?.toString() ?? '15';
+          _salaryController.text = settings.get<num>('defaultSalary')?.toString() ?? '3000';
+          _minStockController.text = settings.get<num>('minStockAlert')?.toString() ?? '10';
+          _lateFeeController.text = settings.get<num>('lateFeePercentage')?.toString() ?? '5';
+        });
+      } else {
+        // القيم الافتراضية
+        setState(() {
+          _monthlyPriceController.text = '100';
+          _quarterlyPriceController.text = '280';
+          _halfYearPriceController.text = '500';
+          _yearlyPriceController.text = '900';
+          _taxRateController.text = '15';
+          _salaryController.text = '3000';
+          _minStockController.text = '10';
+          _lateFeeController.text = '5';
+        });
+      }
+    } catch (e) {
+      _showError('خطأ في تحميل الإعدادات: $e');
+    }
+  }
+
+  Future<void> _loadEmployees() async {
     setState(() => _isLoading = true);
     
     try {
-      // تحميل الإعدادات
-      await _loadSystemConfig();
-      
-      // تحميل أكواد التفعيل
-      await _loadActivationCodes();
-      
-      // تحميل الإحصائيات
-      await _loadSystemStats();
+      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      if (currentUser == null) return;
+
+      // استخدام جدول Employees بدلاً من _User
+      final query = QueryBuilder<ParseObject>(ParseObject('Employees'))
+        ..whereEqualTo('tenantAdmin', currentUser.toPointer())
+        ..orderByDescending('createdAt');
+
+      final response = await query.query();
+
+      if (response.success && response.results != null) {
+        setState(() {
+          _employees = response.results!.cast<ParseObject>();
+        });
+        print('تم تحميل ${_employees.length} موظف');
+      } else {
+        print('فشل في تحميل الموظفين: ${response.error?.message}');
+      }
     } catch (e) {
-      _showError('خطأ في تحميل الإعدادات: $e');
+      print('خطأ في تحميل الموظفين: $e');
+      _showError('خطأ في تحميل الموظفين: $e');
     } finally {
       setState(() => _isLoading = false);
     }
   }
 
-  Future<void> _loadSystemConfig() async {
-    // جلب إعدادات النظام من Back4App
-    final query = QueryBuilder<ParseObject>(ParseObject('AppConfig'))
-      ..whereEqualTo('configKey', 'activationCodeSystem');
-    
-    final response = await query.query();
-    
-    if (response.success && response.results != null && response.results!.isNotEmpty) {
-      final config = response.results!.first as ParseObject;
-      setState(() {
-        _isCodeSystemEnabled = config.get<bool>('isEnabled') ?? true;
-      });
-    } else {
-      // إنشاء إعدادات افتراضية إذا لم تكن موجودة
-      final config = ParseObject('AppConfig')
-        ..set('configKey', 'activationCodeSystem')
-        ..set('isEnabled', true)
-        ..set('description', 'نظام أكواد التفعيل للعملاء');
-      await config.save();
-    }
-  }
+  Future<void> _saveSettings() async {
+    if (!_formKey.currentState!.validate()) return;
 
-  Future<void> _loadActivationCodes() async {
-    final query = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))
-      ..orderByDescending('createdAt');
-    
-    final response = await query.query();
-    
-    if (response.success && response.results != null) {
-      setState(() {
-        _activationCodes = response.results as List<ParseObject>;
-      });
-    }
-  }
+    setState(() => _isSaving = true);
 
-  Future<void> _loadSystemStats() async {
     try {
-      // إحصائيات الأكواد
-      final totalCodesQuery = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))
-        ..count();
-      final totalCodesResponse = await totalCodesQuery.query();
-      
-      final usedCodesQuery = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))
-        ..whereEqualTo('isUsed', true)
-        ..count();
-      final usedCodesResponse = await usedCodesQuery.query();
-      
-      final activeClientsQuery = QueryBuilder<ParseObject>(ParseObject('TenantCompany'))
-        ..whereEqualTo('isActive', true)
-        ..count();
-      final activeClientsResponse = await activeClientsQuery.query();
+      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      if (currentUser == null) throw Exception('المستخدم غير مسجل');
 
-      setState(() {
-        _systemStats = {
-          'totalCodes': totalCodesResponse.count,
-          'usedCodes': usedCodesResponse.count,
-          'activeClients': activeClientsResponse.count,
-          'availableCodes': (totalCodesResponse.count - usedCodesResponse.count),
-        };
-      });
-    } catch (e) {
-      debugPrint('خطأ في تحميل الإحصائيات: $e');
-    }
-  }
+      // البحث عن الإعدادات الحالية أو إنشاء جديدة
+      final query = QueryBuilder<ParseObject>(ParseObject('SystemSettings'))
+        ..whereEqualTo('tenantAdmin', currentUser.toPointer());
 
-  Future<void> _toggleActivationCodeSystem(bool enable) async {
-    try {
-      final query = QueryBuilder<ParseObject>(ParseObject('AppConfig'))
-        ..whereEqualTo('configKey', 'activationCodeSystem');
-      
       final response = await query.query();
-      
+      ParseObject settings;
+
       if (response.success && response.results != null && response.results!.isNotEmpty) {
-        final config = response.results!.first as ParseObject;
-        config.set('isEnabled', enable);
-        await config.save();
-        
-        setState(() => _isCodeSystemEnabled = enable);
-        _showSuccess('تم ${enable ? 'تفعيل' : 'تعطيل'} نظام أكواد التفعيل');
+        settings = response.results!.first as ParseObject;
+      } else {
+        settings = ParseObject('SystemSettings')
+          ..set('tenantAdmin', currentUser.toPointer());
+      }
+
+      // تحديث الإعدادات
+      settings
+        ..set('monthlyPrice', double.parse(_monthlyPriceController.text))
+        ..set('quarterlyPrice', double.parse(_quarterlyPriceController.text))
+        ..set('halfYearPrice', double.parse(_halfYearPriceController.text))
+        ..set('yearlyPrice', double.parse(_yearlyPriceController.text))
+        ..set('taxRate', double.parse(_taxRateController.text))
+        ..set('defaultSalary', double.parse(_salaryController.text))
+        ..set('minStockAlert', int.parse(_minStockController.text))
+        ..set('lateFeePercentage', double.parse(_lateFeeController.text))
+        ..set('lastUpdated', DateTime.now());
+
+      final saveResponse = await settings.save();
+
+      if (saveResponse.success) {
+        _showSuccess('تم حفظ الإعدادات بنجاح');
+      } else {
+        throw Exception(saveResponse.error?.message ?? 'فشل في الحفظ');
       }
     } catch (e) {
-      _showError('خطأ في تحديث الإعدادات: $e');
+      _showError('خطأ في حفظ الإعدادات: $e');
+    } finally {
+      setState(() => _isSaving = false);
     }
   }
 
-  String _generateCode() {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    final random = Random.secure();
-    return List.generate(16, (index) => chars[random.nextInt(chars.length)])
-        .join()
-        .replaceAllMapped(RegExp(r'.{4}'), (match) => '${match.group(0)}-')
-        .substring(0, 19); // XXXX-XXXX-XXXX-XXXX
+  Future<void> _addEmployee() async {
+    if (_employeeNameController.text.isEmpty ||
+        _employeeEmailController.text.isEmpty ||
+        _employeePasswordController.text.isEmpty) {
+      _showError('يرجى ملء جميع الحقول المطلوبة');
+      return;
+    }
+
+    if (_employeePasswordController.text.length < 6) {
+      _showError('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+      return;
+    }
+
+    setState(() => _isSaving = true);
+
+    try {
+      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      if (currentUser == null) throw Exception('المستخدم غير مسجل');
+
+      // أولاً: إنشاء حساب مستخدم للموظف في Back4App
+      final employeeUser = ParseUser(
+        _employeeEmailController.text.trim(),
+        _employeePasswordController.text,
+        _employeeEmailController.text.trim(),
+      )
+        ..set('username', _employeeEmailController.text.trim())
+        ..set('email', _employeeEmailController.text.trim())
+        ..set('userType', 'employee');
+
+      final signUpResponse = await employeeUser.signUp();
+
+      if (signUpResponse.success) {
+        print('تم إنشاء حساب الموظف في Back4App');
+
+        // ثانياً: إنشاء سجل في جدول Employees
+        final employeeRecord = ParseObject('Employees')
+          ..set('tenantAdmin', currentUser.toPointer())
+          ..set('user', employeeUser.toPointer()) // ربط بحساب المستخدم
+          ..set('name', _employeeNameController.text.trim())
+          ..set('email', _employeeEmailController.text.trim())
+          ..set('phone', _employeePhoneController.text.trim())
+          ..set('salary', double.tryParse(_employeeSalaryController.text) ?? 3000)
+          ..set('position', 'موظف')
+          ..set('isActive', true)
+          ..set('hireDate', DateTime.now());
+
+        final employeeResponse = await employeeRecord.save();
+
+        if (employeeResponse.success) {
+          _showSuccess('تم إضافة الموظف بنجاح');
+          
+          // تنظيف الحقول
+          _employeeNameController.clear();
+          _employeeEmailController.clear();
+          _employeePasswordController.clear();
+          _employeePhoneController.clear();
+          _employeeSalaryController.clear();
+          
+          // إعادة تحميل قائمة الموظفين
+          _loadEmployees();
+        } else {
+          // إذا فشل حفظ سجل الموظف، نقوم بحذف حساب المستخدم
+          await employeeUser.delete();
+          throw Exception(employeeResponse.error?.message ?? 'فشل في إضافة سجل الموظف');
+        }
+      } else {
+        throw Exception(signUpResponse.error?.message ?? 'فشل في إنشاء حساب الموظف');
+      }
+    } catch (e) {
+      print('خطأ تفصيلي في إضافة الموظف: $e');
+      _showError('خطأ في إضافة الموظف: $e');
+    } finally {
+      setState(() => _isSaving = false);
+    }
   }
 
-  Future<void> _generateActivationCodes() async {
-    final countController = TextEditingController(text: '1');
-    String selectedPlan = 'Basic';
-    int validityDays = 365;
+  Future<void> _toggleEmployeeStatus(ParseObject employee, bool isActive) async {
+    try {
+      employee.set('isActive', isActive);
+      final response = await employee.save();
 
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => Directionality(
-        textDirection: ui.TextDirection.rtl,
-        child: StatefulBuilder(
-          builder: (context, setStateDialog) => AlertDialog(
-            title: const Text('توليد أكواد تفعيل'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: countController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'عدد الأكواد',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.numbers),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    value: selectedPlan,
-                    decoration: const InputDecoration(
-                      labelText: 'نوع الخطة',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'Trial', child: Text('تجريبي (14 يوم)')),
-                      DropdownMenuItem(value: 'Basic', child: Text('أساسي (شهر)')),
-                      DropdownMenuItem(value: 'Pro', child: Text('احترافي (شهر)')),
-                      DropdownMenuItem(value: 'Enterprise', child: Text('مؤسسي (شهر)')),
-                    ],
-                    onChanged: (value) => setStateDialog(() => selectedPlan = value!),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    value: validityDays,
-                    decoration: const InputDecoration(
-                      labelText: 'صلاحية الكود',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 30, child: Text('30 يوم')),
-                      DropdownMenuItem(value: 90, child: Text('90 يوم')),
-                      DropdownMenuItem(value: 180, child: Text('180 يوم')),
-                      DropdownMenuItem(value: 365, child: Text('سنة')),
-                      DropdownMenuItem(value: -1, child: Text('غير محدود')),
-                    ],
-                    onChanged: (value) => setStateDialog(() => validityDays = value!),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('إلغاء'),
-              ),
-              ElevatedButton.icon(
-                onPressed: () => Navigator.pop(context, true),
-                icon: const Icon(Icons.vpn_key),
-                label: const Text('توليد'),
-              ),
-            ],
-          ),
-        ),
-      ),
+      if (response.success) {
+        _showSuccess('تم ${isActive ? 'تفعيل' : 'تعطيل'} الموظف بنجاح');
+        _loadEmployees();
+      } else {
+        throw Exception(response.error?.message ?? 'فشل في التحديث');
+      }
+    } catch (e) {
+      _showError('خطأ في تحديث حالة الموظف: $e');
+    }
+  }
+
+  Future<void> _updateEmployeeSalary(ParseObject employee) async {
+    final controller = TextEditingController(
+      text: employee.get<num>('salary')?.toString() ?? '3000'
     );
 
-    if (result == true) {
-      final count = int.tryParse(countController.text) ?? 1;
-      
-      try {
-        final codes = <ParseObject>[];
-        for (int i = 0; i < count; i++) {
-          final code = ParseObject('ActivationCodes')
-            ..set('code', _generateCode())
-            ..set('plan', selectedPlan)
-            ..set('isUsed', false)
-            ..set('validityDays', validityDays)
-            ..set('expiresAt', validityDays > 0 
-              ? DateTime.now().add(Duration(days: validityDays))
-              : null)
-            ..set('createdAt', DateTime.now());
-          
-          codes.add(code);
-        }
-        
-        // 🚀 الحل البديل: الحفظ عبر حلقة لتجاوز خطأ ParseObject.saveAll
-        ParseResponse? finalResponse;
-        for (var code in codes) {
-             finalResponse = await code.save();
-             if (!finalResponse.success) {
-                 break; // توقف عند أول خطأ
-             }
-        }
-        
-        // التحقق من نجاح عملية الحفظ
-        if (finalResponse?.success ?? true) {
-          _showSuccess('تم توليد $count كود بنجاح');
-          _loadActivationCodes();
-          _loadSystemStats();
-        } else {
-          _showError('خطأ في توليد الأكواد: ${finalResponse?.error?.message ?? 'غير معروف'}');
-        }
-      } catch (e) {
-        _showError('خطأ في توليد الأكواد: $e');
-      }
-    }
-  }
-
-  Future<void> _showCodeDetails(ParseObject code) async {
-    final codeString = code.get<String>('code') ?? '';
-    final plan = code.get<String>('plan') ?? '';
-    final isUsed = code.get<bool>('isUsed') ?? false;
-    final usedBy = code.get<ParseObject>('usedBy');
-    final usedAt = code.get<DateTime>('usedAt');
-    final expiresAt = code.get<DateTime>('expiresAt');
-    
     await showDialog(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('تفاصيل الكود'),
-          content: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SelectableText(
-                  codeString,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'monospace',
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.copy),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: codeString));
-                    _showSuccess('تم نسخ الكود');
-                  },
-                ),
-                const Divider(),
-                _detailRow('الخطة', plan),
-                _detailRow('الحالة', isUsed ? 'مستخدم' : 'متاح'),
-                if (expiresAt != null)
-                  _detailRow('تاريخ الانتهاء', DateFormat('yyyy-MM-dd').format(expiresAt)),
-                if (isUsed && usedAt != null)
-                  _detailRow('تاريخ الاستخدام', DateFormat('yyyy-MM-dd HH:mm').format(usedAt)),
-                if (isUsed && usedBy != null)
-                  _detailRow('مستخدم من قبل', usedBy.get<String>('tenantName') ?? 'غير معروف'),
-              ],
+          title: const Text('تحديث الراتب'),
+          content: TextField(
+            controller: controller,
+            decoration: const InputDecoration(
+              labelText: 'الراتب الشهري',
+              border: OutlineInputBorder(),
             ),
+            keyboardType: TextInputType.number,
           ),
           actions: [
-            if (!isUsed)
-              TextButton.icon(
-                onPressed: () async {
-                  Navigator.pop(context);
-                  await _deleteCode(code);
-                },
-                icon: const Icon(Icons.delete, color: Colors.red),
-                label: const Text('حذف', style: TextStyle(color: Colors.red)),
-              ),
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final newSalary = double.tryParse(controller.text);
+                if (newSalary != null && newSalary > 0) {
+                  employee.set('salary', newSalary);
+                  final response = await employee.save();
+                  if (response.success && mounted) {
+                    _showSuccess('تم تحديث الراتب بنجاح');
+                    _loadEmployees();
+                  }
+                }
+                Navigator.pop(context);
+              },
+              child: const Text('حفظ'),
             ),
           ],
         ),
@@ -321,14 +317,14 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
     );
   }
 
-  Future<void> _deleteCode(ParseObject code) async {
-    final confirm = await showDialog<bool>(
+  Future<void> _deleteEmployee(ParseObject employee) async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
           title: const Text('تأكيد الحذف'),
-          content: const Text('هل أنت متأكد من حذف هذا الكود؟'),
+          content: Text('هل أنت متأكد من حذف الموظف "${employee.get<String>('name')}"؟'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -344,39 +340,28 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
       ),
     );
 
-    if (confirm == true) {
+    if (confirmed == true) {
       try {
-        await code.delete();
-        _showSuccess('تم حذف الكود');
-        _loadActivationCodes();
-        _loadSystemStats();
+        final response = await employee.delete();
+        if (response.success) {
+          _showSuccess('تم حذف الموظف بنجاح');
+          _loadEmployees();
+        } else {
+          throw Exception(response.error?.message ?? 'فشل في الحذف');
+        }
       } catch (e) {
-        _showError('خطأ في الحذف: $e');
+        _showError('خطأ في حذف الموظف: $e');
       }
     }
   }
 
-  Widget _detailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Text('$label: ', style: const TextStyle(fontWeight: FontWeight.bold)),
-          Expanded(child: Text(value)),
-        ],
-      ),
-    );
-  }
-
   void _showError(String message) {
-    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.red),
     );
   }
 
   void _showSuccess(String message) {
-    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.green),
     );
@@ -388,238 +373,412 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
       textDirection: ui.TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('إعدادات النظام والأمان'),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              onPressed: _loadSettings,
-            ),
-          ],
+          title: const Text('إعدادات النظام'),
+          backgroundColor: Colors.indigo,
+          foregroundColor: Colors.white,
         ),
         body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadSettings,
-              child: ListView(
+            ? const Center(child: CircularProgressIndicator())
+            : SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
-                children: [
-                  // إحصائيات النظام
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'إحصائيات النظام',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                          ),
-                          const Divider(),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              _statCard('إجمالي الأكواد', '${_systemStats['totalCodes'] ?? 0}', Icons.vpn_key, Colors.blue),
-                              _statCard('الأكواد المستخدمة', '${_systemStats['usedCodes'] ?? 0}', Icons.check_circle, Colors.green),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              _statCard('الأكواد المتاحة', '${_systemStats['availableCodes'] ?? 0}', Icons.inventory, Colors.orange),
-                              _statCard('العملاء النشطين', '${_systemStats['activeClients'] ?? 0}', Icons.business, Colors.purple),
-                            ],
-                          ),
-                        ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // قسم أسعار الاشتراكات
+                    Card(
+                      elevation: 4,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.monetization_on, color: Colors.green),
+                                SizedBox(width: 8),
+                                Text(
+                                  'أسعار الاشتراكات',
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            Form(
+                              key: _formKey,
+                              child: Column(
+                                children: [
+                                  _buildPriceField(
+                                    'الاشتراك الشهري',
+                                    _monthlyPriceController,
+                                    'ر.س',
+                                  ),
+                                  _buildPriceField(
+                                    'الاشتراك الربع سنوي',
+                                    _quarterlyPriceController,
+                                    'ر.س',
+                                  ),
+                                  _buildPriceField(
+                                    'الاشتراك النصف سنوي',
+                                    _halfYearPriceController,
+                                    'ر.س',
+                                  ),
+                                  _buildPriceField(
+                                    'الاشتراك السنوي',
+                                    _yearlyPriceController,
+                                    'ر.س',
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  
-                  const SizedBox(height: 16),
 
-                  // تفعيل/تعطيل النظام
-                  Card(
-                    child: SwitchListTile(
-                      title: const Text('نظام أكواد التفعيل'),
-                      subtitle: const Text('إلزام العملاء بإدخال كود صالح عند التسجيل'),
-                      value: _isCodeSystemEnabled,
-                      onChanged: _toggleActivationCodeSystem,
-                      secondary: const Icon(Icons.security),
-                    ),
-                  ),
+                    const SizedBox(height: 16),
 
-                  const SizedBox(height: 16),
-
-                  // إدارة الأكواد
-                  Card(
-                    child: Column(
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.vpn_key, color: Colors.blue),
-                          title: const Text('إدارة أكواد التفعيل'),
-                          subtitle: Text('${_activationCodes.length} كود مسجل'),
-                          trailing: ElevatedButton.icon(
-                            onPressed: _generateActivationCodes,
-                            icon: const Icon(Icons.add),
-                            label: const Text('توليد أكواد'),
-                          ),
-                        ),
-                        const Divider(height: 1),
-                        if (_activationCodes.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(16),
-                            child: Text('لا توجد أكواد تفعيل'),
-                          )
-                        else
-                          ListView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: _activationCodes.length,
-                            itemBuilder: (context, index) {
-                              final code = _activationCodes[index];
-                              final codeString = code.get<String>('code') ?? '';
-                              final plan = code.get<String>('plan') ?? '';
-                              final isUsed = code.get<bool>('isUsed') ?? false;
-                              final expiresAt = code.get<DateTime>('expiresAt');
-                              
-                              return ListTile(
-                                leading: Icon(
-                                  isUsed ? Icons.check_circle : Icons.vpn_key,
-                                  color: isUsed ? Colors.grey : Colors.green,
+                    // قسم الإعدادات المالية
+                    Card(
+                      elevation: 4,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.account_balance_wallet, color: Colors.blue),
+                                SizedBox(width: 8),
+                                Text(
+                                  'الإعدادات المالية',
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                                 ),
-                                title: Text(
-                                  codeString,
-                                  style: const TextStyle(fontFamily: 'monospace'),
-                                ),
-                                subtitle: Text('$plan • ${isUsed ? 'مستخدم' : 'متاح'}'),
-                                trailing: expiresAt != null
-                                  ? Text(
-                                      DateFormat('yyyy-MM-dd').format(expiresAt),
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: expiresAt.isBefore(DateTime.now())
-                                          ? Colors.red
-                                          : Colors.grey,
-                                      ),
-                                    )
-                                  : null,
-                                onTap: () => _showCodeDetails(code),
-                              );
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // خيارات متقدمة
-                  Card(
-                    child: ExpansionTile(
-                      leading: const Icon(Icons.settings_applications),
-                      title: const Text('خيارات متقدمة'),
-                      children: [
-                        ListTile(
-                          leading: const Icon(Icons.backup, color: Colors.blue),
-                          title: const Text('نسخ احتياطي للنظام'),
-                          subtitle: const Text('إنشاء نسخة احتياطية من البيانات'),
-                          onTap: () {
-                            _showSuccess('جاري العمل على هذه الميزة');
-                          },
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _taxRateController,
+                              decoration: const InputDecoration(
+                                labelText: 'نسبة الضريبة (%)',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.percent),
+                              ),
+                              keyboardType: TextInputType.number,
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'يرجى إدخال نسبة الضريبة';
+                                }
+                                final tax = double.tryParse(value);
+                                if (tax == null || tax < 0 || tax > 100) {
+                                  return 'يرجى إدخال نسبة ضريبة صحيحة (0-100)';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _salaryController,
+                              decoration: const InputDecoration(
+                                labelText: 'المرتب الأساسي للموظفين (ر.س)',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.attach_money),
+                              ),
+                              keyboardType: TextInputType.number,
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'يرجى إدخال المرتب الأساسي';
+                                }
+                                final salary = double.tryParse(value);
+                                if (salary == null || salary <= 0) {
+                                  return 'يرجى إدخال مرتب صحيح';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _minStockController,
+                              decoration: const InputDecoration(
+                                labelText: 'حد التنبيه للمخزون المنخفض',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.inventory),
+                              ),
+                              keyboardType: TextInputType.number,
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'يرجى إدخال الحد الأدنى';
+                                }
+                                final stock = int.tryParse(value);
+                                if (stock == null || stock < 0) {
+                                  return 'يرجى إدخال رقم صحيح';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _lateFeeController,
+                              decoration: const InputDecoration(
+                                labelText: 'نسبة الرسوم على المتأخرات (%)',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.money_off),
+                              ),
+                              keyboardType: TextInputType.number,
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'يرجى إدخال النسبة';
+                                }
+                                final fee = double.tryParse(value);
+                                if (fee == null || fee < 0 || fee > 100) {
+                                  return 'يرجى إدخال نسبة صحيحة (0-100)';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
                         ),
-                        ListTile(
-                          leading: const Icon(Icons.cleaning_services, color: Colors.orange),
-                          title: const Text('تنظيف الأكواد المنتهية'),
-                          subtitle: const Text('حذف الأكواد غير المستخدمة والمنتهية'),
-                          onTap: () async {
-                            final confirm = await showDialog<bool>(
-                              context: context,
-                              builder: (context) => Directionality(
-                                textDirection: ui.TextDirection.rtl,
-                                child: AlertDialog(
-                                  title: const Text('تنظيف الأكواد'),
-                                  content: const Text('سيتم حذف جميع الأكواد المنتهية وغير المستخدمة. هل تريد المتابعة؟'),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.pop(context, false),
-                                      child: const Text('إلغاء'),
-                                    ),
-                                    ElevatedButton(
-                                      onPressed: () => Navigator.pop(context, true),
-                                      child: const Text('تنظيف'),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // زر حفظ الإعدادات
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: _isSaving ? null : _saveSettings,
+                        icon: _isSaving
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.save),
+                        label: Text(_isSaving ? 'جارٍ الحفظ...' : 'حفظ الإعدادات'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green,
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // قسم إدارة الموظفين
+                    Card(
+                      elevation: 4,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.people, color: Colors.blue),
+                                SizedBox(width: 8),
+                                Text(
+                                  'إدارة الموظفين',
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+
+                            // نموذج إضافة موظف جديد
+                            const Text(
+                              'إضافة موظف جديد',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _employeeNameController,
+                              decoration: const InputDecoration(
+                                labelText: 'اسم الموظف',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.person),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _employeeEmailController,
+                              decoration: const InputDecoration(
+                                labelText: 'البريد الإلكتروني',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.email),
+                              ),
+                              keyboardType: TextInputType.emailAddress,
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _employeePhoneController,
+                              decoration: const InputDecoration(
+                                labelText: 'رقم الهاتف (اختياري)',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.phone),
+                              ),
+                              keyboardType: TextInputType.phone,
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _employeeSalaryController,
+                              decoration: const InputDecoration(
+                                labelText: 'الراتب الشهري',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.attach_money),
+                              ),
+                              keyboardType: TextInputType.number,
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _employeePasswordController,
+                              decoration: const InputDecoration(
+                                labelText: 'كلمة المرور',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.lock),
+                              ),
+                              obscureText: true,
+                            ),
+                            const SizedBox(height: 16),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                onPressed: _isSaving ? null : _addEmployee,
+                                icon: const Icon(Icons.person_add),
+                                label: const Text('إضافة موظف'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.blue,
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                ),
+                              ),
+                            ),
+
+                            const SizedBox(height: 24),
+                            const Divider(),
+                            const SizedBox(height: 16),
+
+                            // قائمة الموظفين الحاليين
+                            const Text(
+                              'الموظفين الحاليين',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 12),
+
+                            if (_employees.isEmpty)
+                              const Center(
+                                child: Column(
+                                  children: [
+                                    Icon(Icons.people_outline, size: 64, color: Colors.grey),
+                                    SizedBox(height: 8),
+                                    Text(
+                                      'لا يوجد موظفين مسجلين',
+                                      style: TextStyle(color: Colors.grey),
                                     ),
                                   ],
                                 ),
+                              )
+                            else
+                              ListView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                itemCount: _employees.length,
+                                itemBuilder: (context, index) {
+                                  final employee = _employees[index];
+                                  final isActive = employee.get<bool>('isActive') ?? false;
+                                  final salary = employee.get<num>('salary')?.toDouble() ?? 0.0;
+                                  
+                                  return Card(
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    child: ListTile(
+                                      leading: CircleAvatar(
+                                        backgroundColor: isActive ? Colors.green : Colors.grey,
+                                        child: Icon(
+                                          Icons.person,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      title: Text(employee.get<String>('name') ?? 'غير معروف'),
+                                      subtitle: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(employee.get<String>('email') ?? ''),
+                                          Text(employee.get<String>('phone') ?? ''),
+                                          Text(
+                                            'الراتب: ${salary.toStringAsFixed(0)} ر.س',
+                                            style: const TextStyle(fontWeight: FontWeight.bold),
+                                          ),
+                                          Text(
+                                            isActive ? 'نشط' : 'معطل',
+                                            style: TextStyle(
+                                              color: isActive ? Colors.green : Colors.red,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            icon: const Icon(Icons.attach_money, color: Colors.orange),
+                                            onPressed: () => _updateEmployeeSalary(employee),
+                                            tooltip: 'تعديل الراتب',
+                                          ),
+                                          IconButton(
+                                            icon: Icon(
+                                              isActive ? Icons.toggle_on : Icons.toggle_off,
+                                              color: isActive ? Colors.green : Colors.grey,
+                                              size: 30,
+                                            ),
+                                            onPressed: () => _toggleEmployeeStatus(employee, !isActive),
+                                            tooltip: isActive ? 'تعطيل' : 'تفعيل',
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(Icons.delete, color: Colors.red),
+                                            onPressed: () => _deleteEmployee(employee),
+                                            tooltip: 'حذف',
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
-                            );
-
-                            if (confirm == true) {
-                              try {
-                                final query = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))
-                                  ..whereEqualTo('isUsed', false)
-                                  ..whereLessThan('expiresAt', DateTime.now());
-                        
-                                final response = await query.query();
-                                if (response.success && response.results != null) {
-                                  // استخدام عملية حذف جماعية إذا كانت متاحة في SDK أو تنفيذها في حلقة
-                                  for (var obj in response.results!) {
-                                    await (obj as ParseObject).delete();
-                                  }
-
-                                  _showSuccess('تم التنظيف بنجاح (${response.results!.length} كود)');
-                                  _loadActivationCodes();
-                                  _loadSystemStats();
-                                }
-                              } catch (e) {
-                                _showError('خطأ في التنظيف: $e');
-                              }
-                            }
-                          },
+                          ],
                         ),
-                        ListTile(
-                          leading: const Icon(Icons.description, color: Colors.green),
-                          title: const Text('تصدير الأكواد'),
-                          subtitle: const Text('تصدير قائمة الأكواد إلى ملف CSV'),
-                          onTap: () {
-                            _showSuccess('جاري العمل على هذه الميزة');
-                          },
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
       ),
     );
   }
 
-  Widget _statCard(String label, String value, IconData icon, Color color) {
-    return Expanded(
-      child: Card(
-        color: color.withOpacity(0.1),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            children: [
-              Icon(icon, color: color, size: 32),
-              const SizedBox(height: 8),
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: color,
-                ),
-              ),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12),
-              ),
-            ],
-          ),
+  Widget _buildPriceField(String label, TextEditingController controller, String currency) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: controller,
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          prefixIcon: const Icon(Icons.attach_money),
+          suffixText: currency,
         ),
+        keyboardType: TextInputType.number,
+        validator: (value) {
+          if (value == null || value.isEmpty) {
+            return 'يرجى إدخال السعر';
+          }
+          final price = double.tryParse(value);
+          if (price == null || price <= 0) {
+            return 'يرجى إدخال سعر صحيح';
+          }
+          return null;
+        },
       ),
     );
   }

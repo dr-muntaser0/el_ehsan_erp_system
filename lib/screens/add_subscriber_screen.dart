@@ -111,6 +111,25 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
     });
 
     try {
+      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      if (currentUser == null) {
+        _showErrorMessage('المستخدم غير مسجل الدخول');
+        setState(() {
+          _isLoading = false;
+        });
+        return;
+      }
+
+      // الحصول على tenantCompany من المستخدم
+      final tenantCompany = currentUser.get<ParseObject>('tenantCompany');
+      if (tenantCompany == null) {
+        _showErrorMessage('لا توجد شركة مرتبطة بهذا الحساب');
+        setState(() {
+          _isLoading = false;
+        });
+        return;
+      }
+
       final subscriber = isEditing ? widget.client! : ParseObject('Subscribers');
       
       subscriber
@@ -121,7 +140,8 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
         ..set('end_date', _selectedEndDate)
         ..set('subscription_type', _selectedSubscriptionType)
         ..set('subscription_amount', _subscriptionAmount)
-        ..set('notes', _notesController.text.trim());
+        ..set('notes', _notesController.text.trim())
+        ..set('tenantCompany', tenantCompany.toPointer()); // ✅ إضافة tenantCompany
 
       if (!isEditing) {
         subscriber.set('registration_date', DateTime.now().toIso8601String());

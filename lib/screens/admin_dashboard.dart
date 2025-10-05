@@ -1,21 +1,87 @@
-// lib/screens/admin_dashboard.dart (الكود المصحح)
+// lib/screens/admin_dashboard.dart
 import 'package:flutter/material.dart';
 import 'package:parse_server_sdk/parse_server_sdk.dart';
 import 'package:intl/intl.dart';
 import 'dart:ui' as ui;
 import 'dart:math';
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // استيراد الشاشات المطلوبة
 import 'login_screen.dart';
+import 'employees_screen.dart';
 import 'add_subscriber_screen.dart';
 import 'products_screen.dart';
 import 'pos_screen.dart';
 import 'debts_screen.dart';
 import 'financial_reports_screen.dart';
-import 'system_settings_screen.dart'; // <--- شاشة الإعدادات
-import 'package:fl_chart/fl_chart.dart'; // يجب استيراد هذه الحزمة للمخططات البيانية
+import 'system_settings_screen.dart';
+import 'package:fl_chart/fl_chart.dart';
 
+// استيراد الامتدادات والدوال المساعدة
+import '../utils/parse_extensions.dart';
 
+// مدير التخزين المؤقت
+class DataCacheManager {
+  static final DataCacheManager _instance = DataCacheManager._internal();
+  factory DataCacheManager() => _instance;
+  DataCacheManager._internal();
+
+  static const int cacheValidityMinutes = 30;
+
+  Future<void> cacheQueryResult(String queryKey, List<dynamic> results) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cacheData = {
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+        'data': results.map((e) => (e as ParseObject).toJson()).toList(),
+      };
+      await prefs.setString('cache_$queryKey', json.encode(cacheData));
+    } catch (e) {
+      debugPrint('Cache error: $e');
+    }
+  }
+
+  Future<List<ParseObject>?> getCachedQueryResult(String queryKey) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedString = prefs.getString('cache_$queryKey');
+      
+      if (cachedString != null) {
+        final cacheData = json.decode(cachedString);
+        final timestamp = cacheData['timestamp'] as int;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final cacheAge = (now - timestamp) / (1000 * 60);
+
+        if (cacheAge < cacheValidityMinutes) {
+          final data = cacheData['data'] as List;
+          return data.map((item) => ParseObject('Subscribers')..fromJson(item)).toList();
+        } else {
+          await prefs.remove('cache_$queryKey');
+        }
+      }
+    } catch (e) {
+      debugPrint('Get cache error: $e');
+    }
+    return null;
+  }
+
+  Future<void> clearCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final keys = prefs.getKeys();
+      for (final key in keys) {
+        if (key.startsWith('cache_')) {
+          await prefs.remove(key);
+        }
+      }
+    } catch (e) {
+      debugPrint('Clear cache error: $e');
+    }
+  }
+}
+
+// الفئة الرئيسية للوحة التحكم
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
 
@@ -31,6 +97,7 @@ class _AdminDashboardState extends State<AdminDashboard>
   String? errorMessage;
   final DateFormat _dateFormat = DateFormat('yyyy-MM-dd');
   late TabController _tabController;
+  final DataCacheManager _cacheManager = DataCacheManager();
   
   // إحصائيات
   int _totalSubscribers = 0;
@@ -45,15 +112,24 @@ class _AdminDashboardState extends State<AdminDashboard>
     'مايو': 17500, 'يونيو': 20000, 
   };
 
-
   @override
   void initState() {
     super.initState();
-    // 7 تبويبات: (الرئيسية، المشتركون، المنتجات، المبيعات (POS)، الديون، التقارير، الإعدادات)
-    _tabController = TabController(length: 7, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
     _tabController.addListener(_handleTabSelection);
+    _loadCachedData();
     _fetchSubscribers();
-    // يجب أيضاً استدعاء دالة لجلب بيانات الإيرادات الشهرية الحقيقية هنا
+  }
+
+  Future<void> _loadCachedData() async {
+    final cachedSubscribers = await _cacheManager.getCachedQueryResult('subscribers');
+    if (cachedSubscribers != null && mounted) {
+      setState(() {
+        subscribers = cachedSubscribers;
+        isLoading = false;
+      });
+      _calculateStatistics();
+    }
   }
 
   @override
@@ -70,30 +146,64 @@ class _AdminDashboardState extends State<AdminDashboard>
   }
 
   Future<void> _fetchSubscribers() async {
+    if (subscribers.isNotEmpty && !isLoading) return;
+
+    if (!mounted) return;
     setState(() {
       isLoading = true;
       errorMessage = null;
     });
 
     try {
+      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      if (currentUser == null) {
+        if (!mounted) return;
+        setState(() {
+          errorMessage = 'يجب تسجيل الدخول أولاً';
+          isLoading = false;
+        });
+        return;
+      }
+
+      // الحصول على tenantCompany من المستخدم
+      final tenantCompany = currentUser.get<ParseObject>('tenantCompany');
+      if (tenantCompany == null) {
+        if (!mounted) return;
+        setState(() {
+          errorMessage = 'لا توجد شركة مرتبطة بهذا الحساب';
+          isLoading = false;
+        });
+        return;
+      }
+
+      print('جارٍ تحميل المشتركين للشركة: ${tenantCompany.objectId}');
+
+      // استخدام tenantCompany في الاستعلام بدلاً من tenantAdmin
       final query = QueryBuilder<ParseObject>(ParseObject('Subscribers'))
-        ..orderByDescending('registration_date');
+        ..whereEqualTo('tenantCompany', tenantCompany.toPointer())
+        ..orderByDescending('registration_date')
+        ..setLimit(100);
 
       final response = await query.query();
 
       if (response.success && response.results != null) {
+        if (!mounted) return;
         setState(() {
           subscribers = List<ParseObject>.from(response.results!);
           isLoading = false;
         });
+        
+        await _cacheManager.cacheQueryResult('subscribers', subscribers);
         _calculateStatistics();
       } else {
+        if (!mounted) return;
         setState(() {
           errorMessage = response.error?.message ?? 'فشل في جلب المشتركين.';
           isLoading = false;
         });
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         errorMessage = 'حدث خطأ: $e';
         isLoading = false;
@@ -103,18 +213,20 @@ class _AdminDashboardState extends State<AdminDashboard>
 
   void _calculateStatistics() {
     _totalSubscribers = subscribers.length;
-    _activeSubscribers = subscribers.where((s) => 
-        s.get<String>('status') == 'active').length;
-    _expiredSubscribers = subscribers.where((s) => 
-        s.get<String>('status') == 'expired').length;
     
-    // حساب الإيرادات (تم تبسيطها)
+    // استخدام الدوال المساعدة لجلب البيانات
+    _activeSubscribers = subscribers.where((s) => 
+        s.safeGetString('status') == 'active').length;
+    _expiredSubscribers = subscribers.where((s) => 
+        s.safeGetString('status') == 'expired').length;
+    
     _totalRevenue = 0.0;
     _monthlyRevenue = 0.0;
     final now = DateTime.now();
     
     for (final subscriber in subscribers) {
-      final history = subscriber.get<List<dynamic>>('history') ?? [];
+      // استخدام الدوال المساعدة لجلب البيانات
+      final history = subscriber.safeGetList<dynamic>('history');
       for (final transaction in history) {
         final amount = (transaction['amount'] ?? 0).toDouble();
         _totalRevenue += amount;
@@ -129,6 +241,10 @@ class _AdminDashboardState extends State<AdminDashboard>
           } catch (_) {}
         }
       }
+    }
+
+    if (mounted) {
+      setState(() {});
     }
   }
 
@@ -146,15 +262,46 @@ class _AdminDashboardState extends State<AdminDashboard>
   }
 
   Future<void> _logout() async {
-    final currentUser = await ParseUser.currentUser() as ParseUser?;
-    if (currentUser != null) {
-      await currentUser.logout();
-    }
-    if (mounted) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
-      );
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تسجيل الخروج'),
+          content: const Text('هل تريد تسجيل الخروج؟'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false), 
+              child: const Text('إلغاء')
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text('خروج'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirm == true) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('session_token');
+      await prefs.remove('user_object_id');
+      
+      await _cacheManager.clearCache();
+      
+      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      if (currentUser != null) {
+        await currentUser.logout();
+      }
+      
+      if (mounted) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+        );
+      }
     }
   }
 
@@ -162,14 +309,13 @@ class _AdminDashboardState extends State<AdminDashboard>
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('جاري تصدير البيانات... (تحتاج إلى تطبيق منطق التصدير الفعلي)'),
+          content: Text('جاري تصدير البيانات...'),
           backgroundColor: Colors.blue,
         ),
       );
     }
   }
 
-  // دالة لحذف مشترك
   Future<void> _deleteSubscriber(ParseObject subscriber) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -177,7 +323,7 @@ class _AdminDashboardState extends State<AdminDashboard>
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
           title: const Text('تأكيد الحذف'),
-          content: Text('هل أنت متأكد من حذف المشترك "${subscriber.get<String>('name')}"؟'),
+          content: Text('هل أنت متأكد من حذف المشترك "${subscriber.safeGetString('name')}"؟'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -197,7 +343,7 @@ class _AdminDashboardState extends State<AdminDashboard>
       final response = await subscriber.delete();
       if (response.success) {
         if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
+          ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('تم حذف المشترك بنجاح'),
               backgroundColor: Colors.green,
@@ -218,11 +364,10 @@ class _AdminDashboardState extends State<AdminDashboard>
     }
   }
 
-  // دالة لتعديل مشترك (تفتح نافذة بروفايل المشترك)
   Future<void> _editSubscriber(ParseObject subscriber) async {
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => _SubscriberProfileDialog(
+      builder: (context) => SubscriberProfileDialog(
         subscriber: subscriber,
         onDelete: _deleteSubscriber,
         onUpdate: () => _fetchSubscribers(),
@@ -234,7 +379,6 @@ class _AdminDashboardState extends State<AdminDashboard>
     }
   }
 
-  // دالة جديدة لعرض شاشة الإعدادات
   void _showSettings() {
     Navigator.push(
       context,
@@ -242,7 +386,6 @@ class _AdminDashboardState extends State<AdminDashboard>
     );
   }
   
-  // دالة لحساب الأيام المتبقية
   int _daysLeftFromDateTime(DateTime? endDate) {
     if (endDate == null) return 0;
     final now = DateTime.now();
@@ -251,17 +394,14 @@ class _AdminDashboardState extends State<AdminDashboard>
     return end.difference(today).inDays;
   }
   
-  // دالة لبناء المخطط البياني (تم تطبيق تصحيح دالة اللون و axisSide)
   Widget _buildBarChart() {
     final List<BarChartGroupData> barGroups = [];
     final keys = _monthlyRevenueData.keys.toList();
     final values = _monthlyRevenueData.values.toList();
     
-    // إيجاد الحد الأقصى للقيمة لضبط مقياس المحور Y
     final double maxY = values.reduce(max) * 1.2;
 
     for (int i = 0; i < keys.length; i++) {
-      // FIX 2: تحديد اللون بشكل ثابت قبل إنشاء BarChartRodData
       final barColor = i == keys.length - 1 ? Colors.indigo.shade800 : Colors.indigo;
       
       barGroups.add(
@@ -275,7 +415,6 @@ class _AdminDashboardState extends State<AdminDashboard>
                 topRight: Radius.circular(6),
               ),
               width: 16,
-              // **التصحيح رقم 2:** تم استبدال الدالة بلون ثابت
               color: barColor,
             ),
           ],
@@ -284,67 +423,315 @@ class _AdminDashboardState extends State<AdminDashboard>
     }
     
     return AspectRatio(
-  aspectRatio: 1.7,
-  child: Card(
-    elevation: 0,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: BarChart(
-        BarChartData(
-          maxY: maxY,
-          barGroups: barGroups,
-          gridData: const FlGridData(show: false),
-          borderData: FlBorderData(show: false),
-          titlesData: FlTitlesData(
-            show: true,
-            rightTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false),
-            ),
-            topTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false),
-            ),
-            bottomTitles: AxisTitles(
-              sideTitles: SideTitles(
-                showTitles: true,
-                getTitlesWidget: (value, meta) {
-                  final monthName = keys[value.toInt()];
-                  return SideTitleWidget(
-                    axisSide: meta.axisSide, // ✅ إلزامي في fl_chart v1+
-                    space: 4,
-                    child: Text(
-                      monthName,
-                      style: const TextStyle(fontSize: 10),
-                    ),
-                  );
-                },
-                reservedSize: 30,
-              ),
-            ),
-            leftTitles: AxisTitles(
-              sideTitles: SideTitles(
-                showTitles: true,
-                reservedSize: 40,
-                getTitlesWidget: (value, meta) {
-                  if (value == 0) return const Text('');
-                  return SideTitleWidget(
-                    axisSide: meta.axisSide, // ✅ إلزامي
-                    space: 4,
-                    child: Text(
-                      '${(value / 1000).toInt()}k',
-                      style: const TextStyle(fontSize: 10),
-                    ),
-                  );
-                },
+      aspectRatio: 1.7,
+      child: Card(
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: BarChart(
+            BarChartData(
+              maxY: maxY,
+              barGroups: barGroups,
+              gridData: const FlGridData(show: false),
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                show: true,
+                rightTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                topTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 30,
+                    getTitlesWidget: (double value, TitleMeta _) {
+                      final monthName = keys[value.toInt()];
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          monthName,
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 40,
+                    getTitlesWidget: (double value, TitleMeta _) {
+                      if (value == 0) return const Text('');
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Text(
+                          '${(value / 1000).toInt()}k',
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  ),
-);
+    );
+  }
 
+  Widget _buildDashboardTab() {
+    if (isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (errorMessage != null) {
+      return Center(child: Text('خطأ: $errorMessage'));
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 16,
+            childAspectRatio: 1.5,
+            children: [
+              StatCard(
+                title: 'إجمالي المشتركين',
+                value: '$_totalSubscribers',
+                icon: Icons.people,
+                color: Colors.blue,
+              ),
+              StatCard(
+                title: 'المشتركون النشطون',
+                value: '$_activeSubscribers',
+                icon: Icons.check_circle,
+                color: Colors.green,
+              ),
+              StatCard(
+                title: 'الإيرادات الشهرية',
+                value: '${_monthlyRevenue.toStringAsFixed(0)} ر.س',
+                icon: Icons.monetization_on,
+                color: Colors.orange,
+              ),
+              StatCard(
+                title: 'إجمالي الديون',
+                value: '${subscribers.fold(0.0, (sum, s) => sum + s.safeGetDouble('debts')).toStringAsFixed(0)} ر.س', 
+                icon: Icons.account_balance_wallet,
+                color: Colors.red,
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 24),
+          const Text(
+            'إيرادات الشهور الأخيرة',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const Divider(),
+          _buildBarChart(),
+
+          const SizedBox(height: 24),
+          const Text(
+            'آخر المشتركين المضافين',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const Divider(),
+          Column(
+            children: subscribers.take(5).map((subscriber) {
+              return ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.person)),
+                title: Text(subscriber.safeGetString('name')),
+                subtitle: Text('الهاتف: ${subscriber.safeGetString('phone')}'),
+                trailing: _statusIcon(subscriber.safeGetString('status')),
+                onTap: () => _editSubscriber(subscriber),
+              );
+            }).toList(),
+          ),
+
+          const SizedBox(height: 24),
+          const Text(
+            'إدارة النظام',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const Divider(),
+          ManagementTile(
+            title: 'إدارة المشتركين',
+            subtitle: 'عرض وتعديل بيانات المشتركين وتجديد الاشتراكات.',
+            icon: Icons.people_alt,
+            color: Colors.blue,
+            onTap: () {
+              _tabController.animateTo(1);
+            },
+          ),
+          ManagementTile(
+            title: 'إدارة المنتجات',
+            subtitle: 'إضافة وتعديل وحذف المنتجات وخدمات النادي.',
+            icon: Icons.inventory,
+            color: Colors.purple,
+            onTap: () {
+              _tabController.animateTo(2);
+            },
+          ),
+          ManagementTile(
+            title: 'إدارة الديون',
+            subtitle: 'مراجعة وتتبع ديون المشتركين.',
+            icon: Icons.account_balance,
+            color: Colors.teal,
+            onTap: () {
+              _tabController.animateTo(4);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubscribersTab() {
+    if (isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (errorMessage != null) {
+      return Center(child: Text('خطأ: $errorMessage'));
+    }
+
+    return SingleChildScrollView(
+      child: Column(
+        children: [
+          const SizedBox(height: 8),
+          
+          if (subscribers.isEmpty)
+            const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.people_outline, size: 64, color: Colors.grey),
+                  SizedBox(height: 16),
+                  Text(
+                    'لا يوجد مشتركون',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'انقر على زر + لإضافة مشترك جديد',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14, color: Colors.grey),
+                  ),
+                ],
+              ),
+            )
+          else
+            DataTable(
+              columnSpacing: 12,
+              horizontalMargin: 12,
+              columns: const [
+                DataColumn(label: Text('الاسم', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('تاريخ الانتهاء', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('الأيام المتبقية', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('الحالة', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('الإجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
+              ],
+              rows: subscribers.map((subscriber) {
+                // استخدام الدوال المساعدة لجلب البيانات
+                final endDate = subscriber.safeGetDate('end_date');
+                final daysLeft = _daysLeftFromDateTime(endDate);
+                final status = subscriber.safeGetString('status');
+                
+                return DataRow(
+                  cells: [
+                    DataCell(
+                      Text(
+                        subscriber.safeGetPrettyString('name'),
+                        style: const TextStyle(fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                    DataCell(
+                      Text(
+                        endDate != null ? _dateFormat.format(endDate) : 'N/A',
+                        style: TextStyle(color: daysLeft <= 7 ? Colors.red : Colors.black),
+                      ),
+                    ),
+                    DataCell(
+                      Text(
+                        '$daysLeft يوم',
+                        style: TextStyle(color: daysLeft <= 7 ? Colors.red : Colors.black),
+                      ),
+                    ),
+                    DataCell(_statusIcon(status)),
+                    DataCell(
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit, size: 20, color: Colors.blue),
+                            onPressed: () => _editSubscriber(subscriber),
+                            tooltip: 'تعديل/عرض البروفايل',
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete, size: 20, color: Colors.red),
+                            onPressed: () => _deleteSubscriber(subscriber),
+                            tooltip: 'حذف المشترك',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }).toList(),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildManagementTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'أدوات الإدارة',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 16),
+        
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.settings, color: Colors.indigo),
+                title: const Text('إعدادات الاشتراكات'),
+                subtitle: const Text('التحكم في أسعار وخطط الاشتراكات'),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SystemSettingsScreen()),
+                  );
+                },
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.backup, color: Colors.blue),
+                title: const Text('نسخ احتياطي'),
+                onTap: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('جاري العمل على هذه الميزة')),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -361,7 +748,7 @@ class _AdminDashboardState extends State<AdminDashboard>
               onPressed: _fetchSubscribers,
             ),
             PopupMenuButton<String>(
-              onSelected: (value) {
+              onSelected: (value) async {
                 switch (value) {
                   case 'logout':
                     _logout();
@@ -372,6 +759,18 @@ class _AdminDashboardState extends State<AdminDashboard>
                   case 'settings':
                     _showSettings(); 
                     break;
+                  case 'clear_cache':
+                    await _cacheManager.clearCache();
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('تم مسح الذاكرة المؤقتة')),
+                      );
+                    }
+                    break;
+                  case 'refresh_data':
+                    await _cacheManager.clearCache();
+                    _fetchSubscribers();
+                    break;
                 }
               },
               itemBuilder: (context) => [
@@ -380,6 +779,20 @@ class _AdminDashboardState extends State<AdminDashboard>
                   child: ListTile(
                     leading: Icon(Icons.file_download),
                     title: Text('تصدير البيانات'),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'refresh_data',
+                  child: ListTile(
+                    leading: Icon(Icons.refresh),
+                    title: Text('تحديث البيانات'),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'clear_cache',
+                  child: ListTile(
+                    leading: Icon(Icons.clear_all),
+                    title: Text('مسح الذاكرة المؤقتة'),
                   ),
                 ),
                 const PopupMenuItem(
@@ -412,7 +825,7 @@ class _AdminDashboardState extends State<AdminDashboard>
               Tab(icon: Icon(Icons.point_of_sale), text: 'المبيعات (POS)'),
               Tab(icon: Icon(Icons.account_balance_wallet), text: 'الديون'),
               Tab(icon: Icon(Icons.analytics), text: 'التقارير المالية'),
-              Tab(icon: Icon(Icons.settings), text: 'الإعدادات'),
+              
             ],
           ),
         ),
@@ -421,22 +834,22 @@ class _AdminDashboardState extends State<AdminDashboard>
           children: [
             _buildDashboardTab(),
             _buildSubscribersTab(),
-            // FIX 3: تم حذف const من أسماء الشاشات
-            ProductsScreen(), // شاشة المنتجات
-            EnhancedPOSScreen(), // شاشة المبيعات
-            DebtsScreen(), // شاشة الديون
-            FinancialReportsScreen(), // شاشة التقارير
-            SystemSettingsScreen(), // شاشة الإعدادات
+            const ProductsScreen(),
+            EnhancedPOSScreen(),
+            const DebtsScreen(),
+            const FinancialReportsScreen(),
           ],
         ),
         floatingActionButton: _tabController.index == 1 
             ? FloatingActionButton.extended(
                 onPressed: () async {
-                  await Navigator.push(
+                  final result = await Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => const AddSubscriberScreen()),
                   );
-                  _fetchSubscribers(); // تحديث القائمة بعد الإضافة
+                  if (result == true) {
+                    _fetchSubscribers();
+                  }
                 },
                 icon: const Icon(Icons.person_add),
                 label: const Text('إضافة مشترك'),
@@ -446,213 +859,24 @@ class _AdminDashboardState extends State<AdminDashboard>
       ),
     );
   }
-
-  Widget _buildDashboardTab() {
-    if (isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (errorMessage != null) {
-      return Center(child: Text('خطأ: $errorMessage'));
-    }
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // بطاقات الإحصائيات الرئيسية
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 16,
-            childAspectRatio: 1.5,
-            children: [
-              _StatCard(
-                title: 'إجمالي المشتركين',
-                value: '$_totalSubscribers',
-                icon: Icons.people,
-                color: Colors.blue,
-              ),
-              _StatCard(
-                title: 'المشتركون النشطون',
-                value: '$_activeSubscribers',
-                icon: Icons.check_circle,
-                color: Colors.green,
-              ),
-              _StatCard(
-                title: 'الإيرادات الشهرية',
-                value: '${_monthlyRevenue.toStringAsFixed(0)} ج.م',
-                icon: Icons.monetization_on,
-                color: Colors.orange,
-              ),
-              _StatCard(
-                title: 'إجمالي الديون',
-                // يجب أن تحسب الديون من قاعدة البيانات بشكل أدق
-                value: '${subscribers.fold(0.0, (sum, s) => sum + (s.get<double>('debts') ?? 0.0)).toStringAsFixed(0)} ج.م', 
-                icon: Icons.account_balance_wallet,
-                color: Colors.red,
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 24),
-          const Text(
-            'إيرادات الشهور الأخيرة',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const Divider(),
-          _buildBarChart(), // عرض المخطط البياني المصحح
-
-          const SizedBox(height: 24),
-          const Text(
-            'آخر المشتركين المضافين',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const Divider(),
-          // قائمة بآخر 5 مشتركين
-          Column(
-            children: subscribers.take(5).map((subscriber) {
-              return ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.person)),
-                title: Text(subscriber.get<String>('name') ?? 'N/A'),
-                subtitle: Text('الهاتف: ${subscriber.get<String>('phone') ?? 'N/A'}'),
-                trailing: _statusIcon(subscriber.get<String>('status') ?? ''),
-                onTap: () => _editSubscriber(subscriber),
-              );
-            }).toList(),
-          ),
-
-          const SizedBox(height: 24),
-          const Text(
-            'إدارة النظام',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const Divider(),
-          _ManagementTile(
-            title: 'إدارة المشتركين',
-            subtitle: 'عرض وتعديل بيانات المشتركين وتجديد الاشتراكات.',
-            icon: Icons.people_alt,
-            color: Colors.blue,
-            onTap: () {
-              _tabController.animateTo(1); // التوجه إلى تبويب المشتركين
-            },
-          ),
-          _ManagementTile(
-            title: 'إدارة المنتجات',
-            subtitle: 'إضافة وتعديل وحذف المنتجات وخدمات النادي.',
-            icon: Icons.inventory,
-            color: Colors.purple,
-            onTap: () {
-              _tabController.animateTo(2); // التوجه إلى تبويب المنتجات
-            },
-          ),
-          _ManagementTile(
-            title: 'إدارة الديون',
-            subtitle: 'مراجعة وتتبع ديون المشتركين.',
-            icon: Icons.account_balance,
-            color: Colors.teal,
-            onTap: () {
-              _tabController.animateTo(4); // التوجه إلى تبويب الديون
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSubscribersTab() {
-    if (isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (errorMessage != null) {
-      return Center(child: Text('خطأ: $errorMessage'));
-    }
-
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          // يمكن إضافة شريط بحث وتصفية هنا لاحقاً
-          // ...
-          const SizedBox(height: 8),
-          
-          DataTable(
-            columnSpacing: 12,
-            horizontalMargin: 12,
-            columns: const [
-              DataColumn(label: Text('الاسم', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('تاريخ الانتهاء', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('الأيام المتبقية', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('الحالة', style: TextStyle(fontWeight: FontWeight.bold))),
-              DataColumn(label: Text('الإجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
-            ],
-            rows: subscribers.map((subscriber) {
-              final endDate = subscriber.get<DateTime>('end_date');
-              final daysLeft = _daysLeftFromDateTime(endDate);
-              final status = subscriber.get<String>('status') ?? 'N/A';
-              
-              return DataRow(
-                cells: [
-                  DataCell(
-                    Text(
-                      subscriber.get<String>('name') ?? 'N/A',
-                      style: const TextStyle(fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                  DataCell(
-                    Text(
-                      endDate != null ? _dateFormat.format(endDate) : 'N/A',
-                      style: TextStyle(color: daysLeft <= 7 ? Colors.red : Colors.black),
-                    ),
-                  ),
-                  DataCell(
-                    Text(
-                      '$daysLeft يوم',
-                      style: TextStyle(color: daysLeft <= 7 ? Colors.red : Colors.black),
-                    ),
-                  ),
-                  DataCell(_statusIcon(status)),
-                  DataCell(
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.edit, size: 20, color: Colors.blue),
-                          onPressed: () => _editSubscriber(subscriber),
-                          tooltip: 'تعديل/عرض البروفايل',
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete, size: 20, color: Colors.red),
-                          onPressed: () => _deleteSubscriber(subscriber),
-                          tooltip: 'حذف المشترك',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            }).toList(),
-          ),
-        ],
-      ),
-    );
-  }
- }
 }
 
-// ويدجت مساعدة لبطاقة الإحصائيات (تم تعديل نوع البيانات في color)
-class _StatCard extends StatelessWidget {
+// الفئات المساعدة
+
+class StatCard extends StatelessWidget {
   final String title;
   final String value;
   final IconData icon;
-  final MaterialColor color; // FIX 4: Changed type from Color to MaterialColor
-  const _StatCard({
+  final MaterialColor color;
+  
+  const StatCard({
+    super.key,
     required this.title,
     required this.value,
     required this.icon,
     required this.color,
   });
+
   @override
   Widget build(BuildContext context) {
     return Card(
@@ -685,7 +909,7 @@ class _StatCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.bold,
-                color: color.shade800, // أصبح هذا الكود صالحاً الآن
+                color: color.shade800,
               ),
             ),
           ],
@@ -695,20 +919,22 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-// ويدجت مساعدة لبلاطة الإدارة
-class _ManagementTile extends StatelessWidget {
+class ManagementTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
-  const _ManagementTile({
+  
+  const ManagementTile({
+    super.key,
     required this.title,
     required this.subtitle,
     required this.icon,
     this.color = Colors.indigo,
     required this.onTap,
   });
+
   @override
   Widget build(BuildContext context) {
     return Card(
@@ -728,24 +954,23 @@ class _ManagementTile extends StatelessWidget {
   }
 }
 
-// --- ويدجت بروفايل المشترك (Dialog) لـ _editSubscriber ---
-// هذا هو الـ Dialog الذي يظهر عند الضغط على تعديل في القائمة
-class _SubscriberProfileDialog extends StatefulWidget {
+class SubscriberProfileDialog extends StatefulWidget {
   final ParseObject subscriber;
   final Future<void> Function(ParseObject) onDelete;
   final VoidCallback onUpdate;
 
-  const _SubscriberProfileDialog({
+  const SubscriberProfileDialog({
+    super.key,
     required this.subscriber,
     required this.onDelete,
     required this.onUpdate,
   });
 
   @override
-  State<_SubscriberProfileDialog> createState() => _SubscriberProfileDialogState();
+  State<SubscriberProfileDialog> createState() => _SubscriberProfileDialogState();
 }
 
-class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
+class _SubscriberProfileDialogState extends State<SubscriberProfileDialog> {
   late ParseObject _subscriber;
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
@@ -759,10 +984,12 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
   void initState() {
     super.initState();
     _subscriber = widget.subscriber;
-    _nameController = TextEditingController(text: _subscriber.get<String>('name') ?? '');
-    _phoneController = TextEditingController(text: _subscriber.get<String>('phone') ?? '');
-    _notesController = TextEditingController(text: _subscriber.get<String>('notes') ?? '');
-    _selectedStatus = _subscriber.get<String>('status') ?? 'active';
+    
+    // استخدام الدوال المساعدة لتهيئة المتحكمات
+    _nameController = TextEditingController(text: _subscriber.safeGetPrettyString('name'));
+    _phoneController = TextEditingController(text: _subscriber.safeGetPrettyString('phone'));
+    _notesController = TextEditingController(text: _subscriber.safeGetPrettyString('notes'));
+    _selectedStatus = _subscriber.safeGetString('status', defaultValue: 'active');
   }
 
   @override
@@ -787,12 +1014,11 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
 
     if (mounted) {
       if (response.success) {
-        // تحديث حالة الـ Dialog بالبيانات الجديدة
         setState(() {
           _subscriber = response.results!.first as ParseObject;
           _isSaving = false;
         });
-        widget.onUpdate(); // تحديث القائمة الرئيسية
+        widget.onUpdate();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('تم حفظ التغييرات بنجاح'),
@@ -811,21 +1037,17 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
     }
   }
 
-  // دالة لتجديد الاشتراك (مبسطة هنا)
   Future<void> _renewSubscription() async {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => const _RenewSubscriptionDialog(),
+      builder: (context) => const RenewSubscriptionDialog(),
     );
 
     if (result != null) {
-      final currentEndDate = _subscriber.get<DateTime>('end_date') ?? DateTime.now();
-      
-      // التأكد من أن التجديد يبدأ من اليوم التالي لآخر يوم انتهاء، أو من اليوم إذا كانت منتهية
+      final currentEndDate = _subscriber.safeGetDate('end_date', defaultValue: DateTime.now());
       final newStartDate = currentEndDate.isAfter(DateTime.now()) 
           ? currentEndDate.add(const Duration(days: 1))
           : DateTime.now();
-
       final newEndDate = newStartDate.add(Duration(days: result['days'] as int));
       final amount = result['amount'] as double;
       
@@ -838,8 +1060,7 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
           'date': DateTime.now().toIso8601String(),
         });
       
-      // إضافة ديون إن وجدت
-      final currentDebt = _subscriber.get<double>('debts') ?? 0.0;
+      final currentDebt = _subscriber.safeGetDouble('debts');
       if (currentDebt > 0) {
         _subscriber.set('debts', currentDebt - (result['paidDebt'] ?? 0.0));
       }
@@ -870,24 +1091,23 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
     }
   }
   
-  // دالة لدفع الدين (مبسطة هنا)
   Future<void> _payDebt() async {
-    final currentDebt = _subscriber.get<double>('debts') ?? 0.0;
+    final currentDebt = _subscriber.safeGetDouble('debts');
     if (currentDebt <= 0) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-           const SnackBar(
-             content: Text('لا توجد ديون مستحقة على هذا المشترك.'),
-             backgroundColor: Colors.blueGrey,
-           ),
-         );
-        }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('لا توجد ديون مستحقة على هذا المشترك.'),
+            backgroundColor: Colors.blueGrey,
+          ),
+        );
+      }
       return;
     }
 
     final result = await showDialog<double>(
       context: context,
-      builder: (context) => _PayDebtDialog(debt: currentDebt),
+      builder: (context) => PayDebtDialog(debt: currentDebt),
     );
 
     if (result != null && result > 0) {
@@ -911,7 +1131,7 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
           widget.onUpdate();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('تم دفع مبلغ ${result.toStringAsFixed(0)} ج.م. الدين المتبقي: ${newDebt.toStringAsFixed(0)} ج.م.'),
+              content: Text('تم دفع مبلغ ${result.toStringAsFixed(0)} ر.س. الدين المتبقي: ${newDebt.toStringAsFixed(0)} ر.س.'),
               backgroundColor: Colors.green,
             ),
           );
@@ -927,13 +1147,36 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
     }
   }
 
+  Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$label: ',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(color: valueColor ?? Colors.black),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final daysLeft = _subscriber.get<DateTime>('end_date') != null
-        ? _subscriber.get<DateTime>('end_date')!.difference(DateTime.now()).inDays
+    // استخدام الدوال المساعدة لجلب البيانات
+    final daysLeft = _subscriber.safeGetDate('end_date') != null
+        ? _subscriber.safeGetDate('end_date')!.difference(DateTime.now()).inDays
         : 0;
-    final debts = _subscriber.get<double>('debts') ?? 0.0;
-    final history = _subscriber.get<List<dynamic>>('history') ?? [];
+    final debts = _subscriber.safeGetDouble('debts');
+    final history = _subscriber.safeGetList<dynamic>('history');
+    final status = _subscriber.safeGetString('status');
 
     return Directionality(
       textDirection: ui.TextDirection.rtl,
@@ -942,7 +1185,7 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
           children: [
             const Icon(Icons.person, color: Colors.indigo),
             const SizedBox(width: 8),
-            Expanded(child: Text('بروفايل المشترك: ${_subscriber.get<String>('name') ?? 'N/A'}')),
+            Expanded(child: Text('بروفايل المشترك: ${_subscriber.safeGetPrettyString('name')}')),
           ],
         ),
         content: SingleChildScrollView(
@@ -950,7 +1193,6 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // قسم الحالة والتواريخ
               Card(
                 margin: const EdgeInsets.only(bottom: 16),
                 elevation: 1,
@@ -961,13 +1203,13 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
                     children: [
                       _buildDetailRow(
                         'حالة الاشتراك',
-                        _subscriber.get<String>('status') == 'active' ? 'نشط' : (_subscriber.get<String>('status') == 'expired' ? 'منتهي' : 'في الانتظار'),
-                        valueColor: _subscriber.get<String>('status') == 'active' ? Colors.green : Colors.red,
+                        status == 'active' ? 'نشط' : (status == 'expired' ? 'منتهي' : 'في الانتظار'),
+                        valueColor: status == 'active' ? Colors.green : Colors.red,
                       ),
                       _buildDetailRow(
                         'تاريخ الانتهاء',
-                        _subscriber.get<DateTime>('end_date') != null 
-                            ? _dateFormat.format(_subscriber.get<DateTime>('end_date')!) 
+                        _subscriber.safeGetDate('end_date') != null 
+                            ? _dateFormat.format(_subscriber.safeGetDate('end_date')!) 
                             : 'N/A',
                         valueColor: daysLeft <= 7 ? Colors.red : null,
                       ),
@@ -978,7 +1220,7 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
                       ),
                       _buildDetailRow(
                         'الديون المستحقة',
-                        '${debts.toStringAsFixed(0)} ج.م',
+                        '${debts.toStringAsFixed(0)} ر.س',
                         valueColor: debts > 0 ? Colors.red.shade700 : Colors.green,
                       ),
                     ],
@@ -986,7 +1228,6 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
                 ),
               ),
 
-              // قسم البيانات الأساسية القابلة للتعديل
               const Text('البيانات الأساسية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const Divider(height: 10),
               TextField(
@@ -1017,8 +1258,7 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
                   if (value != null) {
                     setState(() {
                       _selectedStatus = value;
-                    }
-                    );
+                    });
                   }
                 },
               ),
@@ -1034,7 +1274,6 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
               ),
               const SizedBox(height: 24),
 
-              // قسم السجل (History)
               const Text('سجل المدفوعات والتجديدات', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               const Divider(height: 10),
               history.isEmpty
@@ -1061,7 +1300,7 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
                               size: 18,
                             ),
                             title: Text(
-                              '${type == 'renewal' ? 'تجديد' : (type == 'debt_payment' ? 'دفع دين' : 'معاملة')} بمبلغ $amount ج.م.',
+                              '${type == 'renewal' ? 'تجديد' : (type == 'debt_payment' ? 'دفع دين' : 'معاملة')} بمبلغ $amount ر.س.',
                               style: const TextStyle(fontSize: 14),
                             ),
                             subtitle: Text(
@@ -1076,8 +1315,7 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
           ),
         ),
         actions: [
-          // أزرار الإجراءات
-          if (daysLeft <= 7 && daysLeft >= -1) // يمكن التجديد قبل الانتهاء بأسبوع وبعد الانتهاء بيوم
+          if (daysLeft <= 7 && daysLeft >= -1)
             ElevatedButton.icon(
               onPressed: _isSaving ? null : _renewSubscription,
               icon: const Icon(Icons.refresh),
@@ -1101,45 +1339,23 @@ class _SubscriberProfileDialogState extends State<_SubscriberProfileDialog> {
           ElevatedButton.icon(
             onPressed: _isSaving ? null : _saveChanges,
             icon: _isSaving ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) : const Icon(Icons.save),
-            label: Text(_isSaving ? 'جارٍ الحفظ...' : 'حفظ التغييرات'),
+            label: Text(_isSaving ? 'جار الحفظ...' : 'حفظ التغييرات'),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo),
           ),
         ],
       ),
     );
   }
-
-  Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '$label: ',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: TextStyle(color: valueColor ?? Colors.black),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-// ويدجت Dialog لتجديد الاشتراك
-class _RenewSubscriptionDialog extends StatefulWidget {
-  const _RenewSubscriptionDialog();
+class RenewSubscriptionDialog extends StatefulWidget {
+  const RenewSubscriptionDialog({super.key});
 
   @override
-  State<_RenewSubscriptionDialog> createState() => _RenewSubscriptionDialogState();
+  State<RenewSubscriptionDialog> createState() => _RenewSubscriptionDialogState();
 }
 
-class _RenewSubscriptionDialogState extends State<_RenewSubscriptionDialog> {
+class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
   final TextEditingController _amountController = TextEditingController();
   final TextEditingController _paidDebtController = TextEditingController(text: '0');
   int _selectedDays = 30;
@@ -1178,7 +1394,7 @@ class _RenewSubscriptionDialogState extends State<_RenewSubscriptionDialog> {
               TextField(
                 controller: _amountController,
                 decoration: const InputDecoration(
-                  labelText: 'المبلغ المدفوع للتجديد (جنيه)',
+                  labelText: 'المبلغ المدفوع للتجديد (ريال)',
                   border: OutlineInputBorder(),
                 ),
                 keyboardType: TextInputType.number,
@@ -1224,17 +1440,16 @@ class _RenewSubscriptionDialogState extends State<_RenewSubscriptionDialog> {
   }
 }
 
-// ويدجت Dialog لدفع الدين
-class _PayDebtDialog extends StatefulWidget {
+class PayDebtDialog extends StatefulWidget {
   final double debt;
 
-  const _PayDebtDialog({required this.debt});
+  const PayDebtDialog({super.key, required this.debt});
 
   @override
-  State<_PayDebtDialog> createState() => _PayDebtDialogState();
+  State<PayDebtDialog> createState() => _PayDebtDialogState();
 }
 
-class _PayDebtDialogState extends State<_PayDebtDialog> {
+class _PayDebtDialogState extends State<PayDebtDialog> {
   final TextEditingController _amountController = TextEditingController();
 
   @override
@@ -1247,12 +1462,12 @@ class _PayDebtDialogState extends State<_PayDebtDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('المبلغ المستحق حالياً: ${widget.debt.toStringAsFixed(0)} جنيه'),
+            Text('المبلغ المستحق حالياً: ${widget.debt.toStringAsFixed(0)} ريال'),
             const SizedBox(height: 16),
             TextField(
               controller: _amountController,
               decoration: const InputDecoration(
-                labelText: 'المبلغ المراد دفعه (جنيه)',
+                labelText: 'المبلغ المراد دفعه (ريال)',
                 border: OutlineInputBorder(),
               ),
               keyboardType: TextInputType.number,
