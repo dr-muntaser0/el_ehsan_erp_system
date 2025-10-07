@@ -334,10 +334,14 @@ class _EnhancedPOSScreenState extends State<EnhancedPOSScreen> {
           // تحديث State Manager
           if (mounted) {
             Provider.of<FinancialStateManager>(context, listen: false)
+<<<<<<< HEAD
              .updateDebts(
                subscriberId: _selectedSubscriber!.objectId!,
                amountChange: remainingAmount,
              );
+=======
+              .updateDebts(remainingAmount);
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
           }
         }
       }
@@ -366,11 +370,15 @@ class _EnhancedPOSScreenState extends State<EnhancedPOSScreen> {
         // تحديث Financial State Manager
         if (mounted) {
           Provider.of<FinancialStateManager>(context, listen: false)
+<<<<<<< HEAD
             .addSale(
                amount: _grandTotal,
                customerName: _selectedSubscriber?.get<String>('name') ?? 'عميل نقدي',
                items: _cartItems,
              );
+=======
+            .addSale(_grandTotal);
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
         }
 
         // عرض الفاتورة
@@ -678,11 +686,15 @@ class _EnhancedPOSScreenState extends State<EnhancedPOSScreen> {
                     ..._getCategories().map((cat) => 
                       DropdownMenuItem(value: cat, child: Text(cat))),
                   ],
+<<<<<<< HEAD
                   onChanged: (value) {
                     if (value != null) {
                       setState(() => _selectedCategory = value);
                     }
                   },
+=======
+                  onChanged: (value) => setState(() => _selectedCategory = value!),
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                 ),
               ),
             ],
@@ -777,9 +789,13 @@ class _EnhancedPOSScreenState extends State<EnhancedPOSScreen> {
                     child: Text(sub.get<String>('name') ?? ''),
                   )),
               ],
+<<<<<<< HEAD
               onChanged: (value) {
                 setState(() => _selectedSubscriber = value);
               },
+=======
+              onChanged: (value) => setState(() => _selectedSubscriber = value),
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
             ),
           ),
           
@@ -906,6 +922,7 @@ class _EnhancedPOSScreenState extends State<EnhancedPOSScreen> {
                     DropdownMenuItem(value: 'credit', child: Text('آجل')),
                   ],
                   onChanged: (value) {
+<<<<<<< HEAD
                     if (value != null) {
                       setState(() {
                         _paymentMethod = value;
@@ -916,6 +933,16 @@ class _EnhancedPOSScreenState extends State<EnhancedPOSScreen> {
                         }
                       });
                     }
+=======
+                    setState(() {
+                      _paymentMethod = value!;
+                      if (value == 'credit') {
+                        _paidAmountController.text = '0';
+                      } else {
+                        _paidAmountController.text = _grandTotal.toStringAsFixed(2);
+                      }
+                    });
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                   },
                 ),
                 const SizedBox(height: 8),

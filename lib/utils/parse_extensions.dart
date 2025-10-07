@@ -1,4 +1,7 @@
+<<<<<<< HEAD
 // lib/utils/parse_extensios.dart
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
 import 'package:parse_server_sdk/parse_server_sdk.dart';
 
 /// 🧩 امتداد ذكي على ParseObject لتفادي الأخطاء في قراءة القيم.

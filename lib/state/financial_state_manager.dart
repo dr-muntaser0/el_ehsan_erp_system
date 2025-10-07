@@ -160,7 +160,11 @@ class FinancialStateManager extends ChangeNotifier {
       // 💡 تصحيح خطأ التسمية في ParseServerSDK (حل خطأ G76A9B1F6)
       if (startDate != null && endDate != null) {
         query.whereGreaterThanOrEqualsTo('date', startDate.toIso8601String());
+<<<<<<< HEAD
         query.whereLessThanOrEqualTo('date', endDate.toIso8601String());
+=======
+        query.whereLessThanOrEqualsTo('date', endDate.toIso8601String());
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
       }
       
       query.orderByDescending('date');

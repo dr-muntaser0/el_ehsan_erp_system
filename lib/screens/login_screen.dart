@@ -10,7 +10,11 @@ import 'super_admin_dashboard.dart';
 import 'dart:ui' as ui;
 
 import 'signup_screen.dart';
+<<<<<<< HEAD
 import 'subscription_plans_screen.dart';
+=======
+import 'subscription_plans_screen.dart'; // ✅ جديد: شاشة خطط الاشتراك
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -30,6 +34,10 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _checkingActivation = true;
   bool _isAppActivated = false;
   String _activationMessage = 'جاري التحقق من حالة الاشتراك...';
+<<<<<<< HEAD
+=======
+  Map<String, dynamic>? _userSubscription; // ✅ جديد: بيانات اشتراك المستخدم
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
 
   @override
   void initState() {
@@ -37,15 +45,26 @@ class _LoginScreenState extends State<LoginScreen> {
     _checkUserActivation();
   }
 
+<<<<<<< HEAD
   // ✅ التحقق من تفعيل المستخدم - تم التبسيط
   Future<void> _checkUserActivation() async {
     try {
       await _loadSavedCredentials();
       
+=======
+  // ✅ التحقق من تفعيل المستخدم بناءً على الاشتراك أو الكود
+  Future<void> _checkUserActivation() async {
+    try {
+      // أولاً: تحميل البيانات المحفوظة
+      await _loadSavedCredentials();
+      
+      // ثانياً: إذا كان هناك مستخدم محفوظ، نتحقق من اشتراكه
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
       final prefs = await SharedPreferences.getInstance();
       final savedUsername = prefs.getString('saved_username');
       
       if (savedUsername != null && savedUsername.isNotEmpty) {
+<<<<<<< HEAD
         // إذا كان هناك مستخدم محفوظ، نعرض حالة الاشتراك
         setState(() {
           _checkingActivation = false;
@@ -70,6 +89,156 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+=======
+        await _verifyUserSubscription(savedUsername);
+      } else {
+        // لا يوجد مستخدم محفوظ، نعرض شاشة الدخول العادية
+        if (mounted) {
+          setState(() {
+            _checkingActivation = false;
+            _isAppActivated = true; // السماح بالتسجيل للعملاء الجدد
+            _activationMessage = 'مرحباً بك، يمكنك تسجيل الدخول أو إنشاء حساب جديد';
+          });
+        }
+      }
+    } catch (e) {
+      print('خطأ في التحقق من التفعيل: $e');
+      if (mounted) {
+        setState(() {
+          _checkingActivation = false;
+          _isAppActivated = true; // في حالة الخطأ، نسمح بالدخول
+          _activationMessage = 'يمكنك متابعة استخدام التطبيق';
+        });
+      }
+    }
+  }
+
+  // ✅ التحقق من اشتراك المستخدم
+  Future<void> _verifyUserSubscription(String username) async {
+    try {
+      // البحث عن المستخدم في قاعدة البيانات
+      final userQuery = QueryBuilder<ParseUser>(ParseUser.forQuery())
+        ..whereEqualTo('username', username);
+
+      final userResponse = await userQuery.query();
+
+      if (userResponse.success && userResponse.results != null && userResponse.results!.isNotEmpty) {
+        final user = userResponse.results!.first;
+        await _checkSubscriptionStatus(user);
+      } else {
+        // المستخدم غير موجود، نسمح له بالتسجيل
+        if (mounted) {
+          setState(() {
+            _checkingActivation = false;
+            _isAppActivated = true;
+            _activationMessage = 'يمكنك إنشاء حساب جديد';
+          });
+        }
+      }
+    } catch (e) {
+      print('خطأ في التحقق من المستخدم: $e');
+      if (mounted) {
+        setState(() {
+          _checkingActivation = false;
+          _isAppActivated = true;
+          _activationMessage = 'يمكنك متابعة استخدام التطبيق';
+        });
+      }
+    }
+  }
+
+  // ✅ التحقق من حالة الاشتراك
+  Future<void> _checkSubscriptionStatus(ParseUser user) async {
+    try {
+      // التحقق من اشتراكات المستخدم
+      final subscriptionQuery = QueryBuilder<ParseObject>(ParseObject('UserSubscriptions'))
+        ..whereEqualTo('user', user.toPointer())
+        ..whereEqualTo('isActive', true)
+        ..whereGreaterThan('expiryDate', DateTime.now())
+        ..includeObject(['plan']);
+
+      final subscriptionResponse = await subscriptionQuery.query();
+
+      if (subscriptionResponse.success && subscriptionResponse.results != null && subscriptionResponse.results!.isNotEmpty) {
+        // يوجد اشتراك فعال
+        final subscription = subscriptionResponse.results!.first;
+        final plan = subscription.get<ParseObject>('plan');
+        final planName = plan?.get<String>('name') ?? 'الاشتراك الأساسي';
+        final expiryDate = subscription.get<DateTime>('expiryDate');
+
+        if (mounted) {
+          setState(() {
+            _checkingActivation = false;
+            _isAppActivated = true;
+            _userSubscription = {
+              'planName': planName,
+              'expiryDate': expiryDate,
+              'features': plan?.get<List<dynamic>>('features') ?? []
+            };
+            _activationMessage = 'اشتراكك ($planName) ساري حتى: ${_formatDate(expiryDate!)}';
+          });
+        }
+      } else {
+        // التحقق من رموز التفعيل إذا لم يكن هناك اشتراك
+        await _checkActivationCodes(user);
+      }
+    } catch (e) {
+      print('خطأ في التحقق من الاشتراك: $e');
+      await _checkActivationCodes(user);
+    }
+  }
+
+  // ✅ التحقق من رموز التفعيل
+  Future<void> _checkActivationCodes(ParseUser user) async {
+    try {
+      final activationQuery = QueryBuilder<ParseObject>(ParseObject('UserActivationCodes'))
+        ..whereEqualTo('user', user.toPointer())
+        ..whereEqualTo('isActive', true)
+        ..whereGreaterThan('expiryDate', DateTime.now());
+
+      final activationResponse = await activationQuery.query();
+
+      if (activationResponse.success && activationResponse.results != null && activationResponse.results!.isNotEmpty) {
+        // يوجد كود تفعيل فعال
+        final activationCode = activationResponse.results!.first;
+        final expiryDate = activationCode.get<DateTime>('expiryDate');
+        final codeType = activationCode.get<String>('type') ?? 'تجريبي';
+
+        if (mounted) {
+          setState(() {
+            _checkingActivation = false;
+            _isAppActivated = true;
+            _activationMessage = 'كود التفعيل ($codeType) ساري حتى: ${_formatDate(expiryDate!)}';
+          });
+        }
+      } else {
+        // لا يوجد اشتراك أو كود تفعيل
+        if (mounted) {
+          setState(() {
+            _checkingActivation = false;
+            _isAppActivated = false;
+            _activationMessage = 'اشتراكك منتهي، يرجى تجديد الاشتراك';
+          });
+        }
+      }
+    } catch (e) {
+      print('خطأ في التحقق من رموز التفعيل: $e');
+      if (mounted) {
+        setState(() {
+          _checkingActivation = false;
+          _isAppActivated = false;
+          _activationMessage = 'خطأ في التحقق من حالة التفعيل';
+        });
+      }
+    }
+  }
+
+  // ✅ تنسيق التاريخ
+  String _formatDate(DateTime date) {
+    return '${date.year}/${date.month}/${date.day}';
+  }
+
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
   // ✅ تحميل البيانات المحفوظة
   Future<void> _loadSavedCredentials() async {
     try {
@@ -78,6 +247,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final savedPassword = prefs.getString('saved_password');
       final rememberMe = prefs.getBool('remember_me') ?? true;
 
+<<<<<<< HEAD
       setState(() {
         _rememberMe = rememberMe;
         if (_rememberMe && savedUsername != null) {
@@ -87,6 +257,19 @@ class _LoginScreenState extends State<LoginScreen> {
           _passwordController.text = savedPassword;
         }
       });
+=======
+      if (mounted) {
+        setState(() {
+          _rememberMe = rememberMe;
+          if (_rememberMe && savedUsername != null) {
+            _usernameController.text = savedUsername;
+          }
+          if (_rememberMe && savedPassword != null) {
+            _passwordController.text = savedPassword;
+          }
+        });
+      }
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
     } catch (e) {
       print('خطأ في تحميل البيانات المحفوظة: $e');
     }
@@ -119,6 +302,15 @@ class _LoginScreenState extends State<LoginScreen> {
       await prefs.setString('user_email', user.get('email') ?? '');
       await prefs.setString('user_role', user.get<String>('role') ?? 'employee');
       await prefs.setString('last_login', DateTime.now().toIso8601String());
+<<<<<<< HEAD
+=======
+      
+      // حفظ بيانات الاشتراك
+      if (_userSubscription != null) {
+        await prefs.setString('user_plan', _userSubscription!['planName'] ?? '');
+        await prefs.setString('subscription_expiry', _userSubscription!['expiryDate'].toIso8601String());
+      }
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
     } catch (e) {
       print('خطأ في حفظ بيانات الجلسة: $e');
     }
@@ -146,8 +338,19 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+<<<<<<< HEAD
   // ✅ تسجيل الدخول - تم التبسيط
   Future<void> _login() async {
+=======
+  // ✅ تسجيل الدخول
+  Future<void> _login() async {
+    // ✅ التحقق من تفعيل التطبيق أولاً
+    if (!_isAppActivated) {
+      _showSubscriptionDialog();
+      return;
+    }
+
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
@@ -162,6 +365,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (response.success && response.result != null) {
         final loggedInUser = response.result as ParseUser;
+<<<<<<< HEAD
         
         // ✅ التحقق من دور المستخدم
         final role = loggedInUser.get<String>('role') ?? 'employee';
@@ -181,6 +385,23 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (e) {
       _showErrorMessage('حدث خطأ: $e');
+=======
+
+        // ✅ التحقق من اشتراك المستخدم بعد التسجيل
+        await _verifyUserSubscriptionAfterLogin(loggedInUser);
+
+      } else {
+        if (mounted) {
+          _showErrorMessage(
+            'خطأ في تسجيل الدخول: ${response.error?.message ?? "معلومات غير صحيحة"}',
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        _showErrorMessage('حدث خطأ: $e');
+      }
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -188,6 +409,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+<<<<<<< HEAD
   // ✅ معالجة دخول السوبر أدمن
   Future<void> _handleSuperAdminLogin(ParseUser user) async {
     // حفظ بيانات الدخول
@@ -242,11 +464,22 @@ class _LoginScreenState extends State<LoginScreen> {
         }
 
         // ✅ كل شيء جيد، متابعة الدخول
+=======
+  // ✅ التحقق من الاشتراك بعد تسجيل الدخول
+  Future<void> _verifyUserSubscriptionAfterLogin(ParseUser user) async {
+    try {
+      // إعادة التحقق من الاشتراك بعد تسجيل الدخول
+      await _checkSubscriptionStatus(user);
+      
+      if (_isAppActivated) {
+        // حفظ بيانات الدخول
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
         await _saveCredentials(
           _usernameController.text.trim(),
           _passwordController.text.trim(),
         );
 
+<<<<<<< HEAD
         await _saveSessionData(user);
 
         _showSuccessMessage('تم تسجيل الدخول بنجاح!');
@@ -266,6 +499,35 @@ class _LoginScreenState extends State<LoginScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
+=======
+        // حفظ بيانات الجلسة
+        await _saveSessionData(user);
+
+        // التوجيه للشاشة المناسبة
+        final role = user.get<String>('role') ?? 'employee';
+        if (mounted) {
+          _navigateToAppropriateScreen(role);
+        }
+      } else {
+        // الاشتراك منتهي بعد تسجيل الدخول
+        if (mounted) {
+          _showSubscriptionDialog();
+        }
+      }
+    } catch (e) {
+      print('خطأ في التحقق من الاشتراك بعد الدخول: $e');
+      if (mounted) {
+        _showErrorMessage('خطأ في التحقق من الاشتراك');
+      }
+    }
+  }
+
+  // ✅ نافذة تجديد الاشتراك
+  void _showSubscriptionDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false, // المستخدم لا يمكنه الخروج بالنقر خارج النافذة
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
@@ -276,20 +538,36 @@ class _LoginScreenState extends State<LoginScreen> {
               Icon(Icons.warning_amber, size: 64, color: Colors.orange),
               SizedBox(height: 16),
               Text(
+<<<<<<< HEAD
                 'اشتراك شركتك منتهي الصلاحية',
+=======
+                'اشتراكك الحالي منتهي الصلاحية',
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 textAlign: TextAlign.center,
               ),
               SizedBox(height: 8),
               Text(
+<<<<<<< HEAD
                 'للاستمرار في استخدام التطبيق، يرجى تجديد اشتراك شركتك',
+=======
+                'للاستمرار في استخدام التطبيق، يرجى تجديد اشتراكك أو استخدام كود تفعيل جديد',
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                 textAlign: TextAlign.center,
               ),
             ],
           ),
           actions: [
             TextButton(
+<<<<<<< HEAD
               onPressed: () => Navigator.pop(context),
+=======
+              onPressed: () {
+                Navigator.pop(context);
+                // إغلاق التطبيق أو العودة للشاشة الرئيسية
+                Navigator.pop(context);
+              },
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
               child: const Text('خروج'),
             ),
             ElevatedButton(
@@ -494,6 +772,30 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
 
+<<<<<<< HEAD
+=======
+                  // ✅ زر عروض الاشتراك (يظهر فقط إذا كان الاشتراك منتهي)
+                  if (!_isAppActivated && !_checkingActivation) ...[
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: _navigateToSubscriptionPlans,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.workspace_premium),
+                          SizedBox(width: 8),
+                          Text('عروض الاشتراك المتاحة'),
+                        ],
+                      ),
+                    ),
+                  ],
+                  
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                   const SizedBox(height: 32),
                   
                   // بطاقة تسجيل الدخول
@@ -687,7 +989,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         Center(
                           child: Text(
                             _isAppActivated 
+<<<<<<< HEAD
                                 ? 'يمكنك استخدام جميع المميزات'
+=======
+                                ? 'اشتراكك ساري - يمكنك استخدام جميع المميزات'
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                                 : 'اشتراكك منتهي - يرجى التجديد لاستخدام المميزات',
                             textAlign: TextAlign.center,
                             style: TextStyle(

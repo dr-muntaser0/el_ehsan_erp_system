@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 class SubscriptionPlansScreen extends StatelessWidget {
   const SubscriptionPlansScreen({super.key});
 
+<<<<<<< HEAD
   void _showContactDialog(BuildContext context, String planName) {
     showDialog(
       context: context,
@@ -133,6 +134,8 @@ class SubscriptionPlansScreen extends StatelessWidget {
     );
   }
 
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -142,6 +145,7 @@ class SubscriptionPlansScreen extends StatelessWidget {
           title: const Text('خطط الاشتراك'),
           backgroundColor: Colors.teal,
           foregroundColor: Colors.white,
+<<<<<<< HEAD
           actions: [
             IconButton(
               icon: const Icon(Icons.help_outline),
@@ -149,6 +153,8 @@ class SubscriptionPlansScreen extends StatelessWidget {
               tooltip: 'المساعدة',
             ),
           ],
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
         ),
         body: Padding(
           padding: const EdgeInsets.all(16.0),
@@ -159,17 +165,23 @@ class SubscriptionPlansScreen extends StatelessWidget {
                 'اختر الخطة المناسبة لك',
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
               ),
+<<<<<<< HEAD
               const SizedBox(height: 8),
               const Text(
                 'اختر من بين خططنا المميزة التي تناسب احتياجات عملك',
                 style: TextStyle(fontSize: 16, color: Colors.grey),
               ),
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
               const SizedBox(height: 20),
               Expanded(
                 child: ListView(
                   children: [
                     _buildPlanCard(
+<<<<<<< HEAD
                       context,
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                       'الاشتراك الأساسي',
                       '199 جنيه/شهر',
                       [
@@ -177,14 +189,20 @@ class SubscriptionPlansScreen extends StatelessWidget {
                         'تقارير المبيعات',
                         'دعم فني عبر البريد الإلكتروني',
                         'تحديثات شهرية',
+<<<<<<< HEAD
                         'حتى 50 مشترك',
                         '3 مستخدمين كحد أقصى',
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                       ],
                       Colors.blue,
                     ),
                     const SizedBox(height: 16),
                     _buildPlanCard(
+<<<<<<< HEAD
                       context,
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                       'الاشتراك المتقدم',
                       '399 جنيه/شهر',
                       [
@@ -193,14 +211,20 @@ class SubscriptionPlansScreen extends StatelessWidget {
                         'دعم فني هاتفي',
                         'تحديثات أسبوعية',
                         'نسخ احتياطي تلقائي',
+<<<<<<< HEAD
                         'حتى 500 مشترك',
                         '10 مستخدمين كحد أقصى',
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                       ],
                       Colors.green,
                     ),
                     const SizedBox(height: 16),
                     _buildPlanCard(
+<<<<<<< HEAD
                       context,
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                       'الاشتراك المميز',
                       '699 جنيه/شهر',
                       [
@@ -210,8 +234,11 @@ class SubscriptionPlansScreen extends StatelessWidget {
                         'تحديثات فورية',
                         'تدريب للموظفين',
                         'تكامل مع أنظمة أخرى',
+<<<<<<< HEAD
                         'مشتركين غير محدودين',
                         'مستخدمين غير محدودين',
+=======
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
                       ],
                       Colors.orange,
                     ),
@@ -219,6 +246,7 @@ class SubscriptionPlansScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
+<<<<<<< HEAD
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
@@ -248,6 +276,12 @@ class SubscriptionPlansScreen extends StatelessWidget {
                     ),
                   ],
                 ),
+=======
+              const Text(
+                'للاستفسار أو الشراء، يرجى التواصل مع مدير النظام',
+                style: TextStyle(fontSize: 16, color: Colors.grey),
+                textAlign: TextAlign.center,
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
               ),
             ],
           ),
@@ -256,7 +290,11 @@ class SubscriptionPlansScreen extends StatelessWidget {
     );
   }
 
+<<<<<<< HEAD
   Widget _buildPlanCard(BuildContext context, String title, String price, List<String> features, Color color) {
+=======
+  Widget _buildPlanCard(String title, String price, List<String> features, Color color) {
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
     return Card(
       elevation: 4,
       child: Container(
@@ -289,7 +327,11 @@ class SubscriptionPlansScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
+<<<<<<< HEAD
             ...features.take(3).map((feature) => Padding(
+=======
+            ...features.map((feature) => Padding(
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
               padding: const EdgeInsets.symmetric(vertical: 4.0),
               child: Row(
                 children: [
@@ -299,6 +341,7 @@ class SubscriptionPlansScreen extends StatelessWidget {
                 ],
               ),
             )),
+<<<<<<< HEAD
             if (features.length > 3) ...[
               const SizedBox(height: 8),
               TextButton(
@@ -356,6 +399,17 @@ class SubscriptionPlansScreen extends StatelessWidget {
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('حسناً'),
+=======
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () {},
+              style: ElevatedButton.styleFrom(
+                backgroundColor: color,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 50),
+              ),
+              child: const Text('اختيار الخطة'),
+>>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
             ),
           ],
         ),
