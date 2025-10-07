@@ -1,0 +1,89 @@
+{
+  "settings": {
+    "app_name": "Library Manager",
+    "currency": "SDG",
+    "tax_rate": 0.10,
+    "discounts_enabled": true,
+    "subscription_prices": {
+      "monthly": 500.0,
+      "daily": 50.0,
+      "weekly": 150.0
+    }
+  },
+  "roles": {
+    "admin": {
+      "permissions": [
+        "full_access",
+        "manage_employees",
+        "view_financials",
+        "adjust_prices",
+        "manage_products",
+        "manage_subscriptions"
+      ]
+    },
+    "employee": {
+      "permissions": [
+        "manage_subscriptions",
+        "register_sales",
+        "view_debts",
+        "add_notes"
+      ]
+    }
+  },
+  "employees": [
+    {
+      "employee_id": "E001",
+      "name": "علي أحمد",
+      "email": "admin",
+      "phone": "+249911234567",
+      "role": "admin",
+      "password_hash": "admin123",
+      "salary": 50000.0,
+      "employee_debts": []
+    },
+    {
+      "employee_id": "E002",
+      "name": "مريم سعيد",
+      "email": "employee",
+      "phone": "+249922345678",
+      "role": "employee",
+      "password_hash": "employee123",
+      "salary": 35000.0,
+      "employee_debts": []
+    }
+  ],
+  "subscribers": [],
+  "products": [],
+  "financials": {
+    "total_revenue": 0.0,
+    "total_expenses": 0.0,
+    "profit_loss": 0.0,
+    "reports": []
+  },
+  "financials": {
+  "total_revenue": 0.0,
+  "total_expenses": 0.0,
+  "total_debts": 0.0,
+  "profit_loss": 0.0,
+  "reports": []
+}
+  "auth": {
+    "login_required": true,
+    "password_policy": {
+      "min_length": 8,
+      "require_numbers": true,
+      "require_special_chars": false
+    }
+  },
+  "reminders": [],
+  "ui": {
+    "theme": "light",
+    "primary_color": "#2196F3",
+    "secondary_color": "#4CAF50",
+    "language": "ar"
+  },
+  "system": {
+    "last_backup": "",
+    "logs": []
+  }
+}
