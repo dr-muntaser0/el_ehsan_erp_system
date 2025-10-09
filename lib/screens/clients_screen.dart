@@ -69,6 +69,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
         if (_filterStatus == 'active') {
           matchesStatus = isActive && (expiryDate?.isAfter(DateTime.now()) ?? false);
         } else if (_filterStatus == 'expired') {
+          // يمكن أن يكون منتهيًا لأنه غير نشط (isActive: false) أو انتهى تاريخ اشتراكه
           matchesStatus = !isActive || (expiryDate?.isBefore(DateTime.now()) ?? false);
         } else if (_filterStatus == 'trial') {
           matchesStatus = plan == 'Trial';
