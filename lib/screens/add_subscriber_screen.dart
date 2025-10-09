@@ -1,11 +1,14 @@
 // lib/screens/add_subscriber_screen.dart
 
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+// ⚠️ تصحيح: تم استبدال استيراد Supabase بـ Parse Server SDK
+// يجب عليك التأكد من إضافة هذا الاستيراد الصحيح في ملف pubspec.yaml
+import 'package:parse_server_sdk_flutter/parse_server_sdk_flutter.dart'; 
 import 'package:intl/intl.dart';
-import 'dart:ui' as ui; // ✅ استيراد dart:ui باسم مستعار
+import 'dart:ui' as ui;
 
 class AddSubscriberScreen extends StatefulWidget {
+  // ⚠️ ملاحظة: استخدام ParseObject يتطلب استيراد مكتبة Parse Server
   final ParseObject? client;
   const AddSubscriberScreen({super.key, this.client});
 
@@ -43,6 +46,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
       symbol: ' ريال',
       decimalDigits: 2,
     );
+    // استخدام replaceAll للتخلص من مسافات البادئة الإضافية التي قد يضيفها NumberFormat
     return formatter.format(amount).trim();
   }
 
@@ -55,10 +59,11 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
       _notesController.text = widget.client!.get<String>('notes') ?? '';
       _selectedStatus = widget.client!.get<String>('status') ?? 'active';
       
-      // استخدام num لحل مشكلة int is not subtype double
+      // استخدام num لحل مشكلة int is not subtype double القادمة من Parse Server
       _subscriptionAmount = widget.client!.get<num>('subscription_amount')?.toDouble() ?? _subscriptionPrices['شهري']!;
       
       _selectedSubscriptionType = widget.client!.get<String>('subscription_type') ?? 'شهري';
+      // يتم جلب تاريخ الانتهاء كـ DateTime
       _selectedEndDate = widget.client!.get<DateTime>('end_date') ?? DateTime.now().add(const Duration(days: 30));
     } else {
       _subscriptionAmount = _subscriptionPrices[_selectedSubscriptionType]!;
@@ -69,6 +74,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
     setState(() {
       _subscriptionAmount = _subscriptionPrices[_selectedSubscriptionType]!;
       
+      // لا يتم تحديث تاريخ الانتهاء تلقائيًا في وضع التعديل
       if (!isEditing) {
         switch (_selectedSubscriptionType) {
           case 'شهري':
@@ -111,6 +117,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
     });
 
     try {
+      // ⚠️ ملاحظة: يجب أن تكون قد قمت بتهيئة Parse Server قبل هذا الاستدعاء
       final currentUser = await ParseUser.currentUser() as ParseUser?;
       if (currentUser == null) {
         _showErrorMessage('المستخدم غير مسجل الدخول');
@@ -121,6 +128,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
       }
 
       // الحصول على tenantCompany من المستخدم
+      // نفترض أن tenantCompany هو مؤشر ParseObject
       final tenantCompany = currentUser.get<ParseObject>('tenantCompany');
       if (tenantCompany == null) {
         _showErrorMessage('لا توجد شركة مرتبطة بهذا الحساب');
@@ -136,7 +144,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
         ..set('name', _nameController.text.trim())
         ..set('phone', _phoneController.text.trim())
         ..set('status', _selectedStatus)
-        ..set('last_updated', DateTime.now().toIso8601String())
+        ..set('last_updated', DateTime.now()) // يمكن استخدام DateTime مباشرة
         ..set('end_date', _selectedEndDate)
         ..set('subscription_type', _selectedSubscriptionType)
         ..set('subscription_amount', _subscriptionAmount)
@@ -144,7 +152,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
         ..set('tenantCompany', tenantCompany.toPointer()); // ✅ إضافة tenantCompany
 
       if (!isEditing) {
-        subscriber.set('registration_date', DateTime.now().toIso8601String());
+        subscriber.set('registration_date', DateTime.now());
         subscriber.set('debts', 0.0);
         subscriber.set('history', [
           {
@@ -180,7 +188,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
   void _showSuccessMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, textDirection: ui.TextDirection.rtl), // ✅ التصحيح
+        content: Text(message, textDirection: ui.TextDirection.rtl),
         backgroundColor: Colors.green,
         behavior: SnackBarBehavior.floating,
       ),
@@ -190,7 +198,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
   void _showErrorMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, textDirection: ui.TextDirection.rtl), // ✅ التصحيح
+        content: Text(message, textDirection: ui.TextDirection.rtl),
         backgroundColor: Colors.red,
         behavior: SnackBarBehavior.floating,
       ),
@@ -208,7 +216,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
   @override
   Widget build(BuildContext context) {
     return Directionality(
-      textDirection: ui.TextDirection.rtl, // ✅ التصحيح
+      textDirection: ui.TextDirection.rtl, // ✅ لضمان اتجاه النص العربي
       child: Scaffold(
         appBar: AppBar(
           title: Text(isEditing ? 'تعديل بيانات المشترك' : 'إضافة مشترك جديد'),
@@ -220,7 +228,6 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // ... حقول أخرى ...
               TextFormField(
                 controller: _nameController,
                 decoration: const InputDecoration(
@@ -257,7 +264,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      // ... حقول الاشتراك ...
+                      // اختيار نوع الاشتراك
                       DropdownButtonFormField<String>(
                         value: _selectedSubscriptionType,
                         decoration: const InputDecoration(
@@ -271,6 +278,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
                             child: Text('$type - ${_formatCurrency(_subscriptionPrices[type]!)}'),
                           );
                         }).toList(),
+                        // يتم تعطيل تغيير النوع في وضع التعديل لمنع إعادة تعيين التاريخ والمبلغ تلقائيًا
                         onChanged: isEditing ? null : (String? newValue) {
                           if (newValue != null) {
                             setState(() {
@@ -281,6 +289,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
                         },
                       ),
                       const SizedBox(height: 16),
+                      // عرض المبلغ
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -304,6 +313,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
+                      // اختيار تاريخ الانتهاء
                       InkWell(
                         onTap: _selectEndDate,
                         child: Container(
@@ -387,6 +397,7 @@ class _AddSubscriberScreenState extends State<AddSubscriberScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: isEditing ? Colors.blue.shade700 : Colors.green,
                         padding: const EdgeInsets.symmetric(vertical: 16),
+                        foregroundColor: Colors.white,
                       ),
                     ),
                   ),
