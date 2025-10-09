@@ -1,7 +1,7 @@
 // lib/screens/data_overview_screen.dart
 
 import 'package:flutter/material.dart';
-import 'package:parse_server_sdk/parse_server_sdk.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:provider/provider.dart'; // 🔑 إضافة Provider
 import 'dart:ui' as ui;
 import 'package:intl/intl.dart';
