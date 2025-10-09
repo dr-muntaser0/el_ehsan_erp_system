@@ -3,6 +3,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/intl.dart';
 import 'dart:ui' as ui;
 
+// **إعداد SupabaseClient**
+// تأكد من تهيئة Supabase في ملف main.dart أو قبل استخدام هذه الشاشة
+final supabase = Supabase.instance.client;
+
 class DebtsScreen extends StatefulWidget {
   const DebtsScreen({super.key});
 
@@ -11,7 +15,8 @@ class DebtsScreen extends StatefulWidget {
 }
 
 class _DebtsScreenState extends State<DebtsScreen> {
-  List<ParseObject> subscribersWithDebts = [];
+  // **التغيير 1:** استخدام List<Map<String, dynamic>> بدلاً من List<ParseObject>
+  List<Map<String, dynamic>> subscribersWithDebts = [];
   bool isLoading = true;
   String? errorMessage;
   double totalDebts = 0.0;
@@ -22,6 +27,7 @@ class _DebtsScreenState extends State<DebtsScreen> {
     _fetchDebts();
   }
 
+  // **التغيير 2:** تحديث _fetchDebts لاستخدام Supabase
   Future<void> _fetchDebts() async {
     setState(() {
       isLoading = true;
@@ -29,27 +35,38 @@ class _DebtsScreenState extends State<DebtsScreen> {
     });
 
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('Subscribers'))
-        ..whereGreaterThan('debts', 0)
-        ..orderByDescending('debts');
+      // الاستعلام: من جدول 'Subscribers' حيث 'debts' > 0، وترتيب تنازلي حسب 'debts'
+      final response = await supabase
+          .from('Subscribers') // اسم الجدول في Supabase
+          .select()
+          .gt('debts', 0) // whereGreaterThan('debts', 0)
+          .order('debts', ascending: false) // orderByDescending('debts')
+          .limit(1000); // إضافة حد للسلامة
 
-      final response = await query.query();
-
-      if (response.success && response.results != null) {
+      // Supabase يرجع List<Map<String, dynamic>> مباشرة في حالة النجاح
+      if (response is List) {
         setState(() {
-          subscribersWithDebts = List<ParseObject>.from(response.results!);
+          // التحويل الآمن
+          subscribersWithDebts = List<Map<String, dynamic>>.from(response);
           isLoading = false;
           _calculateTotalDebts();
         });
       } else {
+        // التعامل مع حالة فشل الاستعلام (نادراً ما تحدث إذا كان الاتصال صحيحاً)
         setState(() {
-          errorMessage = response.error?.message ?? 'فشل في جلب الديون';
+          errorMessage = 'فشل في جلب الديون: استجابة غير متوقعة';
           isLoading = false;
         });
       }
+    } on PostgrestException catch (e) {
+      // التعامل مع أخطاء Postgrest (Supabase)
+      setState(() {
+        errorMessage = 'خطأ في Supabase: ${e.message}';
+        isLoading = false;
+      });
     } catch (e) {
       setState(() {
-        errorMessage = 'حدث خطأ: $e';
+        errorMessage = 'حدث خطأ عام: $e';
         isLoading = false;
       });
     }
@@ -58,53 +75,57 @@ class _DebtsScreenState extends State<DebtsScreen> {
   void _calculateTotalDebts() {
     totalDebts = 0.0;
     for (final subscriber in subscribersWithDebts) {
-      // **التصحيح 1:** استرجاع كـ <num> ثم التحويل إلى double
-      totalDebts += subscriber.get<num>('debts')?.toDouble() ?? 0.0;
+      // **التغيير 3:** استرجاع القيمة من Map والتحويل إلى double
+      totalDebts += (subscriber['debts'] as num? ?? 0.0).toDouble();
     }
   }
 
-  Future<void> _makePayment(ParseObject subscriber) async {
-    // **التصحيح 2:** استرجاع كـ <num> ثم التحويل إلى double
-    final currentDebt = subscriber.get<num>('debts')?.toDouble() ?? 0.0;
-    
+  // **التغيير 4:** تحديث _makePayment لاستخدام Supabase
+  // الآن يتم تمرير Map<String, dynamic> (سجل المشترك)
+  Future<void> _makePayment(Map<String, dynamic> subscriber) async {
+    final currentDebt = (subscriber['debts'] as num? ?? 0.0).toDouble();
+    final subscriberId = subscriber['id']; // افتراض أن العمود المفتاح هو 'id'
+
     final result = await showDialog<double>(
       context: context,
       builder: (context) => _PaymentDialog(
-        subscriberName: subscriber.get<String>('name') ?? '',
+        subscriberName: subscriber['name'] ?? '',
         currentDebt: currentDebt,
       ),
     );
 
     if (result != null && result > 0) {
       final newDebt = currentDebt - result;
-      
-      subscriber.set('debts', newDebt);
-      subscriber.set('last_payment_date', DateTime.now().toIso8601String());
 
-      // إضافة دفعة إلى تاريخ المدفوعات
-      final paymentHistory = subscriber.get<List<dynamic>>('payment_history') ?? [];
+      // تحديث البيانات محلياً قبل الإرسال (لتحسين تجربة المستخدم)
+      // **التغيير 5:** استخدام Supabase لتحديث السجل
+      final paymentHistory =
+          (subscriber['payment_history'] as List<dynamic>?) ?? [];
       paymentHistory.add({
         'date': DateTime.now().toIso8601String(),
         'amount': result,
         'remaining_debt': newDebt,
         'payment_type': 'debt_payment',
       });
-      subscriber.set('payment_history', paymentHistory);
 
-      final response = await subscriber.save();
+      try {
+        await supabase.from('Subscribers').update({
+          'debts': newDebt,
+          'last_payment_date': DateTime.now().toIso8601String(),
+          'payment_history': paymentHistory,
+        }).eq('id', subscriberId); // تحديد السجل المراد تحديثه
 
-      if (response.success) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('تم تسجيل دفعة بقيمة ${result.toStringAsFixed(2)} جنيه'),
             backgroundColor: Colors.green,
           ),
         );
-        _fetchDebts();
-      } else {
+        _fetchDebts(); // إعادة جلب البيانات
+      } on PostgrestException catch (e) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('خطأ في التحديث: ${response.error?.message}'),
+            content: Text('خطأ في التحديث: ${e.message}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -112,56 +133,68 @@ class _DebtsScreenState extends State<DebtsScreen> {
     }
   }
 
-  Future<void> _addDebt(ParseObject subscriber) async {
+  // **التغيير 6:** تحديث _addDebt لاستخدام Supabase
+  Future<void> _addDebt(Map<String, dynamic> subscriber) async {
+    final subscriberId = subscriber['id']; // افتراض أن العمود المفتاح هو 'id'
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) => _AddDebtDialog(
-        subscriberName: subscriber.get<String>('name') ?? '',
+        subscriberName: subscriber['name'] ?? '',
       ),
     );
 
     if (result != null) {
-      // **التصحيح 3:** استرجاع كـ <num> ثم التحويل إلى double
-      final currentDebt = subscriber.get<num>('debts')?.toDouble() ?? 0.0;
-      final newDebt = currentDebt + result['amount'];
-      
-      subscriber.set('debts', newDebt);
-      
-      // إضافة سجل في تاريخ المدفوعات
-      final paymentHistory = subscriber.get<List<dynamic>>('payment_history') ?? [];
+      final currentDebt = (subscriber['debts'] as num? ?? 0.0).toDouble();
+      final addedAmount = (result['amount'] as num? ?? 0.0).toDouble();
+      final newDebt = currentDebt + addedAmount;
+
+      // تحديث البيانات محلياً قبل الإرسال
+      final paymentHistory =
+          (subscriber['payment_history'] as List<dynamic>?) ?? [];
       paymentHistory.add({
         'date': DateTime.now().toIso8601String(),
-        'amount': -result['amount'], // قيمة سالبة للدين
+        'amount': -addedAmount, // قيمة سالبة للدين
         'remaining_debt': newDebt,
         'payment_type': 'debt_added',
         'notes': result['notes'],
       });
-      subscriber.set('payment_history', paymentHistory);
 
-      final response = await subscriber.save();
+      try {
+        await supabase.from('Subscribers').update({
+          'debts': newDebt,
+          'payment_history': paymentHistory,
+        }).eq('id', subscriberId);
 
-      if (response.success) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('تم إضافة دين بقيمة ${result['amount'].toStringAsFixed(2)} جنيه'),
+            content: Text(
+                'تم إضافة دين بقيمة ${addedAmount.toStringAsFixed(2)} جنيه'),
             backgroundColor: Colors.orange,
           ),
         );
         _fetchDebts();
+      } on PostgrestException catch (e) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('خطأ في التحديث: ${e.message}'),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     }
   }
 
-  Future<void> _showPaymentHistory(ParseObject subscriber) async {
-    final paymentHistory = subscriber.get<List<dynamic>>('payment_history') ?? [];
-    
+  // **التغيير 7:** تحديث _showPaymentHistory
+  Future<void> _showPaymentHistory(Map<String, dynamic> subscriber) async {
+    final paymentHistory =
+        (subscriber['payment_history'] as List<dynamic>?) ?? [];
+
     showDialog(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
-        
         child: AlertDialog(
-          title: Text('تاريخ المدفوعات - ${subscriber.get<String>('name')}'),
+          title: Text('تاريخ المدفوعات - ${subscriber['name']}'),
           content: SizedBox(
             width: double.maxFinite,
             height: 400,
@@ -170,16 +203,20 @@ class _DebtsScreenState extends State<DebtsScreen> {
                 : ListView.builder(
                     itemCount: paymentHistory.length,
                     itemBuilder: (context, index) {
-                      final payment = paymentHistory[paymentHistory.length - 1 - index];
-                      // **تصحيحات إضافية لسلامة التحويل:** التأكد من أن القيمة هي num قبل التحويل إلى double
-                      final amount = (payment['amount'] as num? ?? 0.0).toDouble();
+                      final payment =
+                          paymentHistory[paymentHistory.length - 1 - index];
+                      final amount = (payment['amount'] as num? ?? 0.0)
+                          .toDouble(); // التأكد من التحويل
                       final date = payment['date'];
-                      final remainingDebt = (payment['remaining_debt'] as num? ?? 0.0).toDouble();
+                      final remainingDebt =
+                          (payment['remaining_debt'] as num? ?? 0.0).toDouble();
                       final type = payment['payment_type'] ?? '';
-                      
+
                       Color amountColor = amount > 0 ? Colors.green : Colors.red;
-                      String typeText = type == 'debt_payment' ? 'دفعة' : 'دين مضاف';
-                      
+                      String typeText =
+                          type == 'debt_payment' ? 'دفعة' : 'دين مضاف';
+                      if (type == 'debt_cleared') typeText = 'مسح الدين';
+
                       return Card(
                         child: ListTile(
                           leading: CircleAvatar(
@@ -193,8 +230,14 @@ class _DebtsScreenState extends State<DebtsScreen> {
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('التاريخ: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(date))}'),
-                              Text('الدين المتبقي: ${remainingDebt.toStringAsFixed(2)} جنيه'),
+                              Text(
+                                  'التاريخ: ${DateFormat('yyyy-MM-dd HH:mm').format(DateTime.parse(date))}'),
+                              Text(
+                                  'الدين المتبقي: ${remainingDebt.toStringAsFixed(2)} جنيه'),
+                              if (payment['notes'] != null)
+                                Text('ملاحظات: ${payment['notes']}',
+                                    style: const TextStyle(
+                                        fontSize: 12, color: Colors.grey)),
                             ],
                           ),
                           trailing: Text(
@@ -220,15 +263,16 @@ class _DebtsScreenState extends State<DebtsScreen> {
     );
   }
 
-  Future<void> _clearDebt(ParseObject subscriber) async {
+  // **التغيير 8:** تحديث _clearDebt لاستخدام Supabase
+  Future<void> _clearDebt(Map<String, dynamic> subscriber) async {
+    final subscriberId = subscriber['id'];
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
-        
         child: AlertDialog(
           title: const Text('مسح الدين'),
-          content: Text('هل أنت متأكد من مسح دين "${subscriber.get<String>('name')}"؟'),
+          content: Text('هل أنت متأكد من مسح دين "${subscriber['name']}"؟'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -245,13 +289,11 @@ class _DebtsScreenState extends State<DebtsScreen> {
     );
 
     if (confirmed == true) {
-      // **التصحيح 4:** استرجاع كـ <num> ثم التحويل إلى double
-      final currentDebt = subscriber.get<num>('debts')?.toDouble() ?? 0.0;
-      
-      subscriber.set('debts', 0.0);
-      
-      // إضافة سجل في تاريخ المدفوعات
-      final paymentHistory = subscriber.get<List<dynamic>>('payment_history') ?? [];
+      final currentDebt = (subscriber['debts'] as num? ?? 0.0).toDouble();
+
+      // تحديث البيانات محلياً قبل الإرسال
+      final paymentHistory =
+          (subscriber['payment_history'] as List<dynamic>?) ?? [];
       paymentHistory.add({
         'date': DateTime.now().toIso8601String(),
         'amount': currentDebt,
@@ -259,11 +301,13 @@ class _DebtsScreenState extends State<DebtsScreen> {
         'payment_type': 'debt_cleared',
         'notes': 'تم مسح الدين بالكامل',
       });
-      subscriber.set('payment_history', paymentHistory);
 
-      final response = await subscriber.save();
+      try {
+        await supabase.from('Subscribers').update({
+          'debts': 0.0,
+          'payment_history': paymentHistory,
+        }).eq('id', subscriberId);
 
-      if (response.success) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('تم مسح الدين بالكامل'),
@@ -271,15 +315,23 @@ class _DebtsScreenState extends State<DebtsScreen> {
           ),
         );
         _fetchDebts();
+      } on PostgrestException catch (e) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('خطأ في التحديث: ${e.message}'),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     }
   }
+
+  // ... (الدوال المساعدة وواجهة المستخدم لم تتغير بشكل كبير)
 
   @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: ui.TextDirection.rtl,
-      
       child: Scaffold(
         appBar: AppBar(
           title: const Text('إدارة الديون'),
@@ -321,7 +373,7 @@ class _DebtsScreenState extends State<DebtsScreen> {
                 ],
               ),
             ),
-            
+
             // قائمة المدينين
             Expanded(
               child: _buildBody(),
@@ -375,11 +427,12 @@ class _DebtsScreenState extends State<DebtsScreen> {
       itemCount: subscribersWithDebts.length,
       itemBuilder: (context, index) {
         final subscriber = subscribersWithDebts[index];
-        final name = subscriber.get<String>('name') ?? 'بدون اسم';
-        final phone = subscriber.get<String>('phone') ?? '';
-        // **التصحيح 5:** استرجاع كـ <num> ثم التحويل إلى double
-        final debt = subscriber.get<num>('debts')?.toDouble() ?? 0.0;
-        final lastPaymentDate = subscriber.get<String>('last_payment_date');
+        // **التغيير 9:** استخدام المفاتيح مباشرة من Map
+        final name = subscriber['name'] ?? 'بدون اسم';
+        final phone = subscriber['phone'] ?? '';
+        final debt = (subscriber['debts'] as num? ?? 0.0)
+            .toDouble(); // التأكد من التحويل
+        final lastPaymentDate = subscriber['last_payment_date'];
 
         return Card(
           margin: const EdgeInsets.symmetric(vertical: 4),
@@ -512,8 +565,8 @@ class _DebtsScreenState extends State<DebtsScreen> {
     };
 
     for (final subscriber in subscribersWithDebts) {
-      // **التصحيح 6:** استرجاع كـ <num> ثم التحويل إلى double
-      final debt = subscriber.get<num>('debts')?.toDouble() ?? 0.0;
+      // **التغيير 10:** استرجاع القيمة من Map والتحويل إلى double
+      final debt = (subscriber['debts'] as num? ?? 0.0).toDouble();
       if (debt <= 100) {
         debtRanges['0-100 جنيه'] = debtRanges['0-100 جنيه']! + 1;
       } else if (debt <= 500) {
@@ -529,7 +582,6 @@ class _DebtsScreenState extends State<DebtsScreen> {
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
-        
         child: AlertDialog(
           title: const Text('تقرير الديون'),
           content: SizedBox(
@@ -541,18 +593,19 @@ class _DebtsScreenState extends State<DebtsScreen> {
                 Text('إجمالي المدينين: ${subscribersWithDebts.length}'),
                 Text('إجمالي الديون: ${totalDebts.toStringAsFixed(2)} جنيه'),
                 const SizedBox(height: 16),
-                const Text('توزيع الديون:', style: TextStyle(fontWeight: FontWeight.bold)),
+                const Text('توزيع الديون:',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 ...debtRanges.entries.map((entry) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(entry.key),
-                      Text('${entry.value} عميل'),
-                    ],
-                  ),
-                )),
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(entry.key),
+                          Text('${entry.value} عميل'),
+                        ],
+                      ),
+                    )),
               ],
             ),
           ),
@@ -568,6 +621,8 @@ class _DebtsScreenState extends State<DebtsScreen> {
   }
 }
 
+// **ملاحظة:** فئتا _PaymentDialog و _AddDebtDialog لم تتغيرا بشكل كبير
+// لأنهما لا تتعاملان مباشرة مع قواعد البيانات
 class _PaymentDialog extends StatefulWidget {
   final String subscriberName;
   final double currentDebt;
@@ -600,7 +655,6 @@ class _PaymentDialogState extends State<_PaymentDialog> {
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: ui.TextDirection.rtl,
-      
       child: AlertDialog(
         title: Text('دفعة من ${widget.subscriberName}'),
         content: Column(
@@ -624,13 +678,15 @@ class _PaymentDialogState extends State<_PaymentDialog> {
               children: [
                 TextButton(
                   onPressed: () {
-                    _amountController.text = (widget.currentDebt / 2).toStringAsFixed(2);
+                    _amountController.text =
+                        (widget.currentDebt / 2).toStringAsFixed(2);
                   },
                   child: const Text('نصف المبلغ'),
                 ),
                 TextButton(
                   onPressed: () {
-                    _amountController.text = widget.currentDebt.toStringAsFixed(2);
+                    _amountController.text =
+                        widget.currentDebt.toStringAsFixed(2);
                   },
                   child: const Text('كامل المبلغ'),
                 ),
@@ -686,7 +742,6 @@ class _AddDebtDialogState extends State<_AddDebtDialog> {
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: ui.TextDirection.rtl,
-      
       child: AlertDialog(
         title: Text('إضافة دين لـ ${widget.subscriberName}'),
         content: Column(
