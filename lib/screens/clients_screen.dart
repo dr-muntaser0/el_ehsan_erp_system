@@ -1,8 +1,13 @@
 // lib/screens/clients_screen.dart
+
 import 'package:flutter/material.dart';
-import 'package:parse_server_sdk/parse_server_sdk.dart';
+import 'package:supabase_flutter/supabase_flutter.dart'; // 🔑 استخدام Supabase
 import 'package:intl/intl.dart';
 import 'dart:ui' as ui;
+
+// 🔑 افتراض: الجداول المستخدمة هي 'tenant_companies'
+// وعمود الربط بين المستخدمين والشركات هو 'company_admin_id'
+// وعمود الخطة هو 'subscription_plan' وعمود النشاط هو 'is_active'
 
 class ClientsScreen extends StatefulWidget {
   const ClientsScreen({super.key});
@@ -12,13 +17,15 @@ class ClientsScreen extends StatefulWidget {
 }
 
 class _ClientsScreenState extends State<ClientsScreen> {
-  List<ParseObject> _allClients = [];
-  List<ParseObject> _filteredClients = [];
+  // 🔑 استخدام Map لتمثيل البيانات المسترجعة من Supabase بدلاً من ParseObject
+  List<Map<String, dynamic>> _allClients = [];
+  List<Map<String, dynamic>> _filteredClients = [];
   bool _isLoading = true;
   String _searchQuery = '';
   String _filterStatus = 'all'; // all, active, expired, trial
-  
+    
   final _searchController = TextEditingController();
+  final SupabaseClient _supabase = Supabase.instance.client; // 🔑 كائن Supabase
 
   @override
   void initState() {
@@ -32,22 +39,32 @@ class _ClientsScreenState extends State<ClientsScreen> {
     super.dispose();
   }
 
+  /// 🔑 جلب قائمة العملاء من جدول 'tenant_companies' في Supabase
   Future<void> _loadClients() async {
     setState(() => _isLoading = true);
     
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('TenantCompany'))
-        ..includeObject(['companyAdmin'])
-        ..orderByDescending('createdAt');
-      
-      final response = await query.query();
-      
-      if (response.success && response.results != null) {
-        _allClients = response.results as List<ParseObject>;
-        _applyFilters();
+      // 🔑 استعلام Supabase: جلب جميع بيانات الشركات (الجداول المضمنة غير مدعومة مباشرة)
+      // يتم اختيار الأعمدة المطلوبة. نفترض أن "company_admin" هو علاقة
+      final response = await _supabase
+          .from('tenant_companies')
+          .select('*, company_admin:company_admin_id(email)') // جلب بيانات المدير (الإيميل كمثال)
+          .order('created_at', ascending: false)
+          .limit(100); // تحديد حد معقول
+
+      if (response.isEmpty && response is List<Map<String, dynamic>>) {
+        _allClients = response;
+      } else if (response.isNotEmpty) {
+        _allClients = response as List<Map<String, dynamic>>;
+      } else {
+        throw Exception('فشل جلب بيانات العملاء: استجابة غير متوقعة.');
       }
+      
+      _applyFilters();
+    } on PostgrestException catch (e) {
+      _showError('خطأ في تحميل البيانات: ${e.message}');
     } catch (e) {
-      _showError('خطأ في تحميل البيانات: $e');
+      _showError('خطأ غير متوقع: $e');
     } finally {
       setState(() => _isLoading = false);
     }
@@ -56,20 +73,23 @@ class _ClientsScreenState extends State<ClientsScreen> {
   void _applyFilters() {
     setState(() {
       _filteredClients = _allClients.where((client) {
-        // فلترة حسب البحث
-        final name = client.get<String>('tenantName')?.toLowerCase() ?? '';
+        // 🔑 تم تغيير مفاتيح البيانات لتعكس أسماء الأعمدة في Supabase (مثلاً: snake_case)
+        final name = client['tenant_name']?.toLowerCase() ?? '';
         final matchesSearch = name.contains(_searchQuery.toLowerCase());
         
         // فلترة حسب الحالة
-        final isActive = client.get<bool>('isActive') ?? false;
-        final plan = client.get<String>('subscriptionPlan') ?? '';
-        final expiryDate = client.get<DateTime>('subscriptionExpiresAt');
+        final isActive = client['is_active'] as bool? ?? false;
+        final plan = client['subscription_plan'] as String? ?? '';
+        // 🔑 التعامل مع التاريخ كـ String (ISO 8601) ثم تحويله إلى DateTime
+        final expiryDateStr = client['subscription_expires_at'] as String?;
+        final expiryDate = expiryDateStr != null ? DateTime.parse(expiryDateStr) : null;
         
         bool matchesStatus = true;
+        
+        // منطق الفلترة
         if (_filterStatus == 'active') {
           matchesStatus = isActive && (expiryDate?.isAfter(DateTime.now()) ?? false);
         } else if (_filterStatus == 'expired') {
-          // يمكن أن يكون منتهيًا لأنه غير نشط (isActive: false) أو انتهى تاريخ اشتراكه
           matchesStatus = !isActive || (expiryDate?.isBefore(DateTime.now()) ?? false);
         } else if (_filterStatus == 'trial') {
           matchesStatus = plan == 'Trial';
@@ -80,10 +100,12 @@ class _ClientsScreenState extends State<ClientsScreen> {
     });
   }
 
+  /// 🔑 استدعاء دالة Edge Function أو Stored Procedure لإضافة عميل (Sign-up + Create Tenant)
   Future<void> _addClientDialog() async {
+    // ... (جزء الـ UI لـ AlertDialog يبقى كما هو تقريباً)
     final companyController = TextEditingController();
     final emailController = TextEditingController();
-    final usernameController = TextEditingController();
+    final usernameController = TextEditingController(); // قد لا نحتاجه إذا كنا نستخدم الإيميل كـ username
     final passwordController = TextEditingController();
     String selectedPlan = 'Trial';
 
@@ -106,20 +128,12 @@ class _ClientsScreenState extends State<ClientsScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: usernameController,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم المستخدم (Admin)',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.person),
-                  ),
-                ),
-                const SizedBox(height: 12),
+                // 🔑 في Supabase، نستخدم الإيميل مباشرة للتسجيل
                 TextField(
                   controller: emailController,
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
-                    labelText: 'البريد الإلكتروني',
+                    labelText: 'البريد الإلكتروني (Admin)', // الإيميل كـ اسم مستخدم
                     border: OutlineInputBorder(),
                     prefixIcon: Icon(Icons.email),
                   ),
@@ -161,32 +175,31 @@ class _ClientsScreenState extends State<ClientsScreen> {
             ),
             ElevatedButton(
               onPressed: () async {
-                if (companyController.text.isEmpty || 
-                    usernameController.text.isEmpty ||
+                if (companyController.text.isEmpty ||
                     emailController.text.isEmpty ||
                     passwordController.text.isEmpty) {
-                  _showError('جميع الحقول مطلوبة');
+                  _showError('البريد الإلكتروني، كلمة المرور، واسم الشركة مطلوبة');
                   return;
                 }
 
-                // استدعاء Cloud Function
+                // 🔑 استدعاء Edge Function أو Stored Procedure (نفترض وجود دالة باسم 'signup_new_tenant')
                 try {
-                  final response = await ParseCloudFunction('signupCompanyAdmin').execute(
-                    parameters: {
-                      'username': usernameController.text,
-                      'password': passwordController.text,
-                      'email': emailController.text,
-                      'companyName': companyController.text,
-                      // تمرير الخطة
-                      'subscriptionPlan': selectedPlan, 
-                    },
-                  );
+                  // نستخدم rpc (Remote Procedure Call) لاستدعاء Stored Procedure في Postgres
+                  final response = await _supabase.rpc('signup_new_tenant', params: {
+                    'email_in': emailController.text,
+                    'password_in': passwordController.text,
+                    'company_name_in': companyController.text,
+                    'plan_in': selectedPlan, 
+                  });
 
-                  if (response.success) {
-                    Navigator.pop(context, true);
-                  } else {
-                    throw Exception(response.error?.message ?? 'فشل الإضافة');
+                  // 🔑 في Supabase، إذا لم يكن هناك خطأ Postgrest يكون الاستدعاء ناجحاً
+                  if (response != null && response is Map<String, dynamic> && response.containsKey('error')) {
+                     throw Exception(response['error'] as String? ?? 'فشل الإضافة');
                   }
+                  
+                  Navigator.pop(context, true);
+                } on PostgrestException catch (e) {
+                  _showError('خطأ في التسجيل: ${e.message}');
                 } catch (e) {
                   _showError('خطأ: $e');
                 }
@@ -204,79 +217,74 @@ class _ClientsScreenState extends State<ClientsScreen> {
     }
   }
 
-  Future<void> _upgradeClientPlan(ParseObject client) async {
+  /// 🔑 ترقية خطة العميل باستخدام تحديث مباشر أو استدعاء دالة (نستخدم تحديث)
+  Future<void> _upgradeClientPlan(Map<String, dynamic> client) async {
     String? newPlan = await showDialog<String>(
+      // ... (جزء الـ UI لاختيار الخطة يبقى كما هو تقريباً)
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
-          title: Text('ترقية خطة: ${client.get<String>('tenantName')}'),
+          title: Text('ترقية خطة: ${client['tenant_name']}'),
           content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                title: const Text('أساسي'),
-                subtitle: const Text('10 مستخدمين - 30 يوم'),
-                onTap: () => Navigator.pop(context, 'Basic'),
-              ),
-              ListTile(
-                title: const Text('احترافي'),
-                subtitle: const Text('50 مستخدم - 30 يوم'),
-                onTap: () => Navigator.pop(context, 'Pro'),
-              ),
-              ListTile(
-                title: const Text('مؤسسي'),
-                subtitle: const Text('غير محدود - 30 يوم'),
-                onTap: () => Navigator.pop(context, 'Enterprise'),
-              ),
-            ],
-          ),
+             mainAxisSize: MainAxisSize.min,
+             children: const [
+               ListTile(title: Text('أساسي'), subtitle: Text('10 مستخدمين - 30 يوم'), onTap: null),
+               ListTile(title: Text('احترافي'), subtitle: Text('50 مستخدم - 30 يوم'), onTap: null),
+               ListTile(title: Text('مؤسسي'), subtitle: Text('غير محدود - 30 يوم'), onTap: null),
+             ],
+           ),
+           actions: [
+             TextButton(onPressed: () => Navigator.pop(context, 'Basic'), child: const Text('أساسي')),
+             TextButton(onPressed: () => Navigator.pop(context, 'Pro'), child: const Text('احترافي')),
+             TextButton(onPressed: () => Navigator.pop(context, 'Enterprise'), child: const Text('مؤسسي')),
+           ],
         ),
       ),
     );
 
     if (newPlan != null) {
       try {
-        final response = await ParseCloudFunction('upgradePlan').execute(
-          parameters: {
-            'tenantCompanyId': client.objectId,
-            'newPlan': newPlan,
-          },
-        );
+        final newExpiryDate = DateTime.now().add(const Duration(days: 30)).toIso8601String(); // 🔑 30 يومًا افتراضياً
+        
+        await _supabase
+          .from('tenant_companies')
+          .update({
+            'subscription_plan': newPlan,
+            'subscription_expires_at': newExpiryDate,
+            'is_active': true, // تفعيل عند الترقية
+          })
+          .eq('id', client['id'])
+          .execute();
 
-        if (response.success) {
-          _showSuccess('تمت الترقية بنجاح');
-          _loadClients();
-        } else {
-          throw Exception(response.error?.message);
-        }
+        _showSuccess('تمت الترقية بنجاح');
+        _loadClients();
+      } on PostgrestException catch (e) {
+        _showError('خطأ في الترقية: ${e.message}');
       } catch (e) {
-        _showError('خطأ في الترقية: $e');
+        _showError('خطأ غير متوقع: $e');
       }
     }
   }
 
-  Future<void> _toggleClientStatus(ParseObject client) async {
-    final isActive = client.get<bool>('isActive') ?? false;
-    // جلب الخطة الحالية لمعرفة ما إذا كانت تجريبية
-    final plan = client.get<String>('subscriptionPlan') ?? 'Trial'; 
+  /// 🔑 تحديث حالة العميل (تفعيل/إيقاف)
+  Future<void> _toggleClientStatus(Map<String, dynamic> client) async {
+    final isActive = client['is_active'] as bool? ?? false;
+    final plan = client['subscription_plan'] as String? ?? 'Trial'; 
     
     final confirm = await showDialog<bool>(
+      // ... (جزء الـ UI للتأكيد يبقى كما هو)
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
           title: Text(isActive ? 'إيقاف العميل' : 'تفعيل العميل'),
           content: Text(
-            isActive 
-              ? 'هل تريد إيقاف حساب ${client.get<String>('tenantName')}؟'
-              : 'هل تريد تفعيل حساب ${client.get<String>('tenantName')}؟'
+            isActive  ? 'هل تريد إيقاف حساب ${client['tenant_name']}؟'
+                      : 'هل تريد تفعيل حساب ${client['tenant_name']}؟'
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء'),
-            ),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
             ElevatedButton(
               onPressed: () => Navigator.pop(context, true),
               style: ElevatedButton.styleFrom(
@@ -291,26 +299,46 @@ class _ClientsScreenState extends State<ClientsScreen> {
 
     if (confirm == true) {
       try {
-        client.set('isActive', !isActive);
+        final newIsActive = !isActive;
+        DateTime? newExpiryDate;
+        String? newExpiryDateStr;
 
-        // منطق تحديد تاريخ انتهاء جديد لمدة 14 يومًا إذا كان سيتم التفعيل والخطة تجريبية
-        if (!isActive && plan == 'Trial') {
-          // حساب تاريخ الانتهاء بعد 14 يومًا من الآن
-          final newExpiryDate = DateTime.now().add(const Duration(days: 14));
-          client.set('subscriptionExpiresAt', newExpiryDate);
+        // إذا كان سيتم التفعيل والخطة تجريبية، نحدد تاريخ انتهاء جديد لمدة 14 يومًا
+        if (newIsActive && plan == 'Trial') {
+          newExpiryDate = DateTime.now().add(const Duration(days: 14));
+          newExpiryDateStr = newExpiryDate.toIso8601String();
         }
-        
-        await client.save();
+
+        // 🔑 تحديث البيانات في Supabase
+        await _supabase
+          .from('tenant_companies')
+          .update({
+            'is_active': newIsActive,
+            // نحدث التاريخ فقط إذا كان هناك تاريخ جديد محدد (في حالة التفعيل التجريبي)
+            if (newExpiryDateStr != null) 
+              'subscription_expires_at': newExpiryDateStr, 
+          })
+          .eq('id', client['id'])
+          .execute();
+
         _showSuccess(isActive ? 'تم إيقاف العميل' : 'تم تفعيل العميل');
         _loadClients();
+      } on PostgrestException catch (e) {
+        _showError('خطأ في الحالة: ${e.message}');
       } catch (e) {
-        _showError('خطأ: $e');
+        _showError('خطأ غير متوقع: $e');
       }
     }
   }
 
-  void _showClientDetails(ParseObject client) {
-    final expiryDate = client.get<DateTime>('subscriptionExpiresAt');
+  /// 🔑 عرض التفاصيل
+  void _showClientDetails(Map<String, dynamic> client) {
+    // 🔑 تحويل التاريخ من String إلى DateTime للعرض
+    final expiryDateStr = client['subscription_expires_at'] as String?;
+    final expiryDate = expiryDateStr != null ? DateTime.parse(expiryDateStr) : null;
+    final createdAtStr = client['created_at'] as String?;
+    final createdAt = createdAtStr != null ? DateTime.parse(createdAtStr) : null;
+
     final daysLeft = expiryDate?.difference(DateTime.now()).inDays ?? 0;
     
     showDialog(
@@ -318,20 +346,20 @@ class _ClientsScreenState extends State<ClientsScreen> {
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
-          title: Text(client.get<String>('tenantName') ?? ''),
+          title: Text(client['tenant_name'] ?? ''),
           content: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _detailRow('الخطة', client.get<String>('subscriptionPlan') ?? 'N/A'),
-                _detailRow('الحالة', client.get<bool>('isActive') == true ? 'نشط' : 'موقوف'),
+                _detailRow('الخطة', client['subscription_plan'] ?? 'N/A'),
+                _detailRow('الحالة', client['is_active'] == true ? 'نشط' : 'موقوف'),
                 _detailRow('تاريخ الانتهاء', expiryDate != null 
                   ? DateFormat('yyyy-MM-dd').format(expiryDate) 
                   : 'غير محدد'),
                 _detailRow('الأيام المتبقية', '$daysLeft يوم'),
                 _detailRow('تاريخ الإنشاء', DateFormat('yyyy-MM-dd').format(
-                  client.get<DateTime>('createdAt') ?? DateTime.now()
+                  createdAt ?? DateTime.now()
                 )),
                 const Divider(),
                 const Text('الإجراءات:', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -352,14 +380,10 @@ class _ClientsScreenState extends State<ClientsScreen> {
                         Navigator.pop(context);
                         _toggleClientStatus(client);
                       },
-                      icon: Icon(client.get<bool>('isActive') == true 
-                        ? Icons.block 
-                        : Icons.check_circle),
-                      label: Text(client.get<bool>('isActive') == true ? 'إيقاف' : 'تفعيل'),
+                      icon: Icon(client['is_active'] == true ? Icons.block : Icons.check_circle),
+                      label: Text(client['is_active'] == true ? 'إيقاف' : 'تفعيل'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: client.get<bool>('isActive') == true 
-                          ? Colors.red 
-                          : Colors.green,
+                        backgroundColor: client['is_active'] == true ? Colors.red : Colors.green,
                       ),
                     ),
                   ],
@@ -390,6 +414,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
     );
   }
 
+  // ... (دوال _showError و _showSuccess تبقى كما هي)
   void _showError(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -404,6 +429,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
     );
   }
 
+  // ... (جزء build يبقى كما هو تقريباً مع تحديث الوصول للبيانات)
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -476,9 +502,11 @@ class _ClientsScreenState extends State<ClientsScreen> {
                         itemCount: _filteredClients.length,
                         itemBuilder: (context, index) {
                           final client = _filteredClients[index];
-                          final isActive = client.get<bool>('isActive') ?? false;
-                          final plan = client.get<String>('subscriptionPlan') ?? 'N/A';
-                          final expiryDate = client.get<DateTime>('subscriptionExpiresAt');
+                          // 🔑 تحديث الوصول للبيانات
+                          final isActive = client['is_active'] as bool? ?? false;
+                          final plan = client['subscription_plan'] as String? ?? 'N/A';
+                          final expiryDateStr = client['subscription_expires_at'] as String?;
+                          final expiryDate = expiryDateStr != null ? DateTime.parse(expiryDateStr) : null;
                           final daysLeft = expiryDate?.difference(DateTime.now()).inDays ?? 0;
                           
                           return Card(
@@ -492,7 +520,7 @@ class _ClientsScreenState extends State<ClientsScreen> {
                                 ),
                               ),
                               title: Text(
-                                client.get<String>('tenantName') ?? 'بدون اسم',
+                                client['tenant_name'] ?? 'بدون اسم', // 🔑 الوصول بالـ Key الجديد
                                 style: const TextStyle(fontWeight: FontWeight.bold),
                               ),
                               subtitle: Column(
