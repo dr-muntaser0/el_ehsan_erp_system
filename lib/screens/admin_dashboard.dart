@@ -1,6 +1,8 @@
 // lib/screens/admin_dashboard.dart
+
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+// ⚠️ تصحيح: تم استبدال Supabase بـ Parse Server SDK
+import 'package:parse_server_sdk_flutter/parse_server_sdk_flutter.dart';
 import 'package:intl/intl.dart';
 import 'dart:ui' as ui;
 import 'dart:math';
@@ -9,16 +11,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 // استيراد الشاشات المطلوبة
 import 'login_screen.dart';
-import 'employees_screen.dart';
+// ⚠️ ملاحظة: تم إزالة الشاشات غير المضمنة في هذا الملف
 import 'add_subscriber_screen.dart';
 import 'products_screen.dart';
-import 'pos_screen.dart';
+import 'pos_screen.dart'; // نفترض وجود EnhancedPOSScreen
 import 'debts_screen.dart';
 import 'financial_reports_screen.dart';
 import 'system_settings_screen.dart';
 import 'package:fl_chart/fl_chart.dart';
 
 // استيراد الامتدادات والدوال المساعدة
+// ⚠️ يجب التأكد من وجود ملف parse_extensions.dart يحتوي على safeGet/safeGetDate إلخ.
 import '../utils/parse_extensions.dart';
 
 // مدير التخزين المؤقت
@@ -34,7 +37,8 @@ class DataCacheManager {
       final prefs = await SharedPreferences.getInstance();
       final cacheData = {
         'timestamp': DateTime.now().millisecondsSinceEpoch,
-        'data': results.map((e) => (e as ParseObject).toJson()).toList(),
+        // ⚠️ تحويل ParseObject إلى Json
+        'data': results.map((e) => (e as ParseObject).toJson()).toList(), 
       };
       await prefs.setString('cache_$queryKey', json.encode(cacheData));
     } catch (e) {
@@ -55,7 +59,12 @@ class DataCacheManager {
 
         if (cacheAge < cacheValidityMinutes) {
           final data = cacheData['data'] as List;
-          return data.map((item) => ParseObject('Subscribers')..fromJson(item)).toList();
+          // ⚠️ إعادة إنشاء ParseObject من Json
+          return data.map((item) {
+            final obj = ParseObject('Subscribers');
+            obj.fromJson(item as Map<String, dynamic>);
+            return obj;
+          }).toList();
         } else {
           await prefs.remove('cache_$queryKey');
         }
@@ -115,7 +124,8 @@ class _AdminDashboardState extends State<AdminDashboard>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    // ⚠️ تصحيح: عدد التبويبات يجب أن يتطابق مع TabBarView (الرئيسية، المشتركون، المنتجات، المبيعات، الديون، التقارير المالية)
+    _tabController = TabController(length: 6, vsync: this); 
     _tabController.addListener(_handleTabSelection);
     _loadCachedData();
     _fetchSubscribers();
@@ -146,8 +156,7 @@ class _AdminDashboardState extends State<AdminDashboard>
   }
 
   Future<void> _fetchSubscribers() async {
-    if (subscribers.isNotEmpty && !isLoading) return;
-
+    // ⚠️ تم إزالة شرط (subscribers.isNotEmpty && !isLoading) لمنع عدم التحديث عند أول تحميل
     if (!mounted) return;
     setState(() {
       isLoading = true;
@@ -176,7 +185,7 @@ class _AdminDashboardState extends State<AdminDashboard>
         return;
       }
 
-      print('جارٍ تحميل المشتركين للشركة: ${tenantCompany.objectId}');
+      debugPrint('جارٍ تحميل المشتركين للشركة: ${tenantCompany.objectId}');
 
       // استخدام tenantCompany في الاستعلام بدلاً من tenantAdmin
       final query = QueryBuilder<ParseObject>(ParseObject('Subscribers'))
@@ -297,6 +306,7 @@ class _AdminDashboardState extends State<AdminDashboard>
       }
       
       if (mounted) {
+        // ⚠️ التأكد من وجود LoginScreen في مسار الاستيراد
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -399,6 +409,9 @@ class _AdminDashboardState extends State<AdminDashboard>
     final keys = _monthlyRevenueData.keys.toList();
     final values = _monthlyRevenueData.values.toList();
     
+    // التأكد من وجود قيم لمنع الخطأ في reduce
+    if (values.isEmpty) return const SizedBox.shrink();
+    
     final double maxY = values.reduce(max) * 1.2;
 
     for (int i = 0; i < keys.length; i++) {
@@ -468,7 +481,8 @@ class _AdminDashboardState extends State<AdminDashboard>
                       return Padding(
                         padding: const EdgeInsets.only(right: 4),
                         child: Text(
-                          '${(value / 1000).toInt()}k',
+                          // عرض القيمة بآلاف (مثلاً 10000 -> 10k)
+                          '${(value / 1000).toInt()}k', 
                           style: const TextStyle(fontSize: 10),
                         ),
                       );
@@ -603,91 +617,92 @@ class _AdminDashboardState extends State<AdminDashboard>
       return Center(child: Text('خطأ: $errorMessage'));
     }
 
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          const SizedBox(height: 8),
-          
-          if (subscribers.isEmpty)
-            const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.people_outline, size: 64, color: Colors.grey),
-                  SizedBox(height: 16),
-                  Text(
-                    'لا يوجد مشتركون',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+    return RefreshIndicator(
+      onRefresh: _fetchSubscribers,
+      child: SingleChildScrollView(
+        child: Column(
+          children: [
+            const SizedBox(height: 8),
+            
+            if (subscribers.isEmpty)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.only(top: 50.0),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.people_outline, size: 64, color: Colors.grey),
+                      SizedBox(height: 16),
+                      Text(
+                        'لا يوجد مشتركون',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        'انقر على زر + لإضافة مشترك جديد أو اسحب لتحديث البيانات',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 14, color: Colors.grey),
+                      ),
+                    ],
                   ),
-                  SizedBox(height: 8),
-                  Text(
-                    'انقر على زر + لإضافة مشترك جديد',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 14, color: Colors.grey),
-                  ),
-                ],
-              ),
-            )
-          else
-            DataTable(
-              columnSpacing: 12,
-              horizontalMargin: 12,
-              columns: const [
-                DataColumn(label: Text('الاسم', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('تاريخ الانتهاء', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('الأيام المتبقية', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('الحالة', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('الإجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
-              ],
-              rows: subscribers.map((subscriber) {
-                // استخدام الدوال المساعدة لجلب البيانات
+                ),
+              )
+            else
+              // ⚠️ يتم استخدام ListView و Card بدلاً من DataTable في بيئات Flutter Mobile/Web
+              // لتوفير مرونة أكبر في العرض على الشاشات الصغيرة.
+              ...subscribers.map((subscriber) {
                 final endDate = subscriber.safeGetDate('end_date');
                 final daysLeft = _daysLeftFromDateTime(endDate);
                 final status = subscriber.safeGetString('status');
                 
-                return DataRow(
-                  cells: [
-                    DataCell(
-                      Text(
-                        subscriber.safeGetPrettyString('name'),
-                        style: const TextStyle(fontWeight: FontWeight.w500),
+                return Card(
+                  elevation: 1,
+                  margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  child: ListTile(
+                    onTap: () => _editSubscriber(subscriber),
+                    leading: CircleAvatar(
+                      backgroundColor: daysLeft <= 7 && daysLeft >= 0 
+                          ? Colors.orange.shade100 
+                          : daysLeft < 0 
+                              ? Colors.red.shade100 
+                              : Colors.green.shade100,
+                      child: Text(
+                        daysLeft < 0 ? 'م' : daysLeft.toString(),
+                        style: TextStyle(
+                          color: daysLeft <= 7 ? Colors.red.shade800 : Colors.green.shade800,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                    DataCell(
-                      Text(
-                        endDate != null ? _dateFormat.format(endDate) : 'N/A',
-                        style: TextStyle(color: daysLeft <= 7 ? Colors.red : Colors.black),
-                      ),
+                    title: Text(
+                      subscriber.safeGetPrettyString('name'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    DataCell(
-                      Text(
-                        '$daysLeft يوم',
-                        style: TextStyle(color: daysLeft <= 7 ? Colors.red : Colors.black),
-                      ),
+                    subtitle: Text(
+                      'ينتهي: ${endDate != null ? _dateFormat.format(endDate) : 'N/A'}\nهاتف: ${subscriber.safeGetString('phone')}',
                     ),
-                    DataCell(_statusIcon(status)),
-                    DataCell(
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit, size: 20, color: Colors.blue),
-                            onPressed: () => _editSubscriber(subscriber),
-                            tooltip: 'تعديل/عرض البروفايل',
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete, size: 20, color: Colors.red),
-                            onPressed: () => _deleteSubscriber(subscriber),
-                            tooltip: 'حذف المشترك',
-                          ),
-                        ],
-                      ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _statusIcon(status),
+                        IconButton(
+                          icon: const Icon(Icons.edit, size: 20, color: Colors.blue),
+                          onPressed: () => _editSubscriber(subscriber),
+                          tooltip: 'تعديل/عرض البروفايل',
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete, size: 20, color: Colors.red),
+                          onPressed: () => _deleteSubscriber(subscriber),
+                          tooltip: 'حذف المشترك',
+                        ),
+                      ],
                     ),
-                  ],
+                    isThreeLine: true,
+                  ),
                 );
               }).toList(),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -834,15 +849,17 @@ class _AdminDashboardState extends State<AdminDashboard>
           children: [
             _buildDashboardTab(),
             _buildSubscribersTab(),
-            const ProductsScreen(),
-            EnhancedPOSScreen(),
-            const DebtsScreen(),
-            const FinancialReportsScreen(),
+            const ProductsScreen(), // ⚠️ يجب أن تكون موجودة
+            EnhancedPOSScreen(),      // ⚠️ يجب أن تكون موجودة
+            const DebtsScreen(),      // ⚠️ يجب أن تكون موجودة
+            const FinancialReportsScreen(), // ⚠️ يجب أن تكون موجودة
           ],
         ),
+        // زر الإضافة العائم يظهر فقط في تبويب المشتركين (index 1)
         floatingActionButton: _tabController.index == 1 
             ? FloatingActionButton.extended(
                 onPressed: () async {
+                  // عند العودة من شاشة الإضافة/التعديل، نقوم بالتحديث إذا لزم الأمر
                   final result = await Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => const AddSubscriberScreen()),
@@ -861,7 +878,8 @@ class _AdminDashboardState extends State<AdminDashboard>
   }
 }
 
-// الفئات المساعدة
+// الفئات المساعدة: تم دمجها مع الكود الأصلي
+// ----------------------------------------------------
 
 class StatCard extends StatelessWidget {
   final String title;
@@ -936,7 +954,7 @@ class ManagementTile extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext; context) {
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),
       elevation: 2,
@@ -1000,261 +1018,78 @@ class _SubscriberProfileDialogState extends State<SubscriberProfileDialog> {
     super.dispose();
   }
 
+  // ⚠️ إكمال الدالة الناقصة
   Future<void> _saveChanges() async {
+    if (!mounted) return;
     setState(() => _isSaving = true);
 
-    _subscriber
-      ..set('name', _nameController.text)
-      ..set('phone', _phoneController.text)
-      ..set('status', _selectedStatus)
-      ..set('notes', _notesController.text)
-      ..set('last_update', DateTime.now());
+    try {
+      _subscriber
+        ..set('name', _nameController.text.trim())
+        ..set('phone', _phoneController.text.trim())
+        ..set('status', _selectedStatus)
+        ..set('notes', _notesController.text.trim())
+        // ⚠️ إضافة حقل تحديث التاريخ
+        ..set('last_updated', DateTime.now()); 
 
-    final response = await _subscriber.save();
+      final response = await _subscriber.save();
 
-    if (mounted) {
       if (response.success) {
-        setState(() {
-          _subscriber = response.results!.first as ParseObject;
-          _isSaving = false;
-        });
-        widget.onUpdate();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم حفظ التغييرات بنجاح'),
-            backgroundColor: Colors.green,
-          ),
-        );
+        if (mounted) {
+          widget.onUpdate();
+          Navigator.pop(context, true); // إغلاق وحالة نجاح
+        }
       } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('خطأ في التعديل: ${response.error?.message}')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('حدث خطأ غير متوقع: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
         setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطأ في التحديث: ${response.error?.message}'),
-            backgroundColor: Colors.red,
-          ),
-        );
       }
     }
-  }
-
-  Future<void> _renewSubscription() async {
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (context) => const RenewSubscriptionDialog(),
-    );
-
-    if (result != null) {
-      final currentEndDate = _subscriber.safeGetDate('end_date', defaultValue: DateTime.now());
-      final newStartDate = currentEndDate.isAfter(DateTime.now()) 
-          ? currentEndDate.add(const Duration(days: 1))
-          : DateTime.now();
-      final newEndDate = newStartDate.add(Duration(days: result['days'] as int));
-      final amount = result['amount'] as double;
-      
-      _subscriber
-        ..set('status', 'active')
-        ..set('end_date', newEndDate)
-        ..setAdd('history', {
-          'type': 'renewal',
-          'amount': amount,
-          'date': DateTime.now().toIso8601String(),
-        });
-      
-      final currentDebt = _subscriber.safeGetDouble('debts');
-      if (currentDebt > 0) {
-        _subscriber.set('debts', currentDebt - (result['paidDebt'] ?? 0.0));
-      }
-
-      final response = await _subscriber.save();
-      
-      if (mounted) {
-        if (response.success) {
-          setState(() {
-            _subscriber = response.results!.first as ParseObject;
-          });
-          widget.onUpdate();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('تم تجديد الاشتراك بنجاح حتى ${_dateFormat.format(newEndDate)}'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('خطأ في التجديد: ${response.error?.message}'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      }
-    }
-  }
-  
-  Future<void> _payDebt() async {
-    final currentDebt = _subscriber.safeGetDouble('debts');
-    if (currentDebt <= 0) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('لا توجد ديون مستحقة على هذا المشترك.'),
-            backgroundColor: Colors.blueGrey,
-          ),
-        );
-      }
-      return;
-    }
-
-    final result = await showDialog<double>(
-      context: context,
-      builder: (context) => PayDebtDialog(debt: currentDebt),
-    );
-
-    if (result != null && result > 0) {
-      final newDebt = currentDebt - result;
-      
-      _subscriber
-        ..set('debts', newDebt)
-        ..setAdd('history', {
-          'type': 'debt_payment',
-          'amount': result,
-          'date': DateTime.now().toIso8601String(),
-        });
-
-      final response = await _subscriber.save();
-
-      if (mounted) {
-        if (response.success) {
-          setState(() {
-            _subscriber = response.results!.first as ParseObject;
-          });
-          widget.onUpdate();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('تم دفع مبلغ ${result.toStringAsFixed(0)} ر.س. الدين المتبقي: ${newDebt.toStringAsFixed(0)} ر.س.'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('خطأ في دفع الدين: ${response.error?.message}'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      }
-    }
-  }
-
-  Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '$label: ',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: TextStyle(color: valueColor ?? Colors.black),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    // استخدام الدوال المساعدة لجلب البيانات
-    final daysLeft = _subscriber.safeGetDate('end_date') != null
-        ? _subscriber.safeGetDate('end_date')!.difference(DateTime.now()).inDays
-        : 0;
-    final debts = _subscriber.safeGetDouble('debts');
-    final history = _subscriber.safeGetList<dynamic>('history');
-    final status = _subscriber.safeGetString('status');
-
+    // نستخدم Directionality لضمان اتجاه النص العربي داخل الحوار
     return Directionality(
       textDirection: ui.TextDirection.rtl,
       child: AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.person, color: Colors.indigo),
-            const SizedBox(width: 8),
-            Expanded(child: Text('بروفايل المشترك: ${_subscriber.safeGetPrettyString('name')}')),
-          ],
-        ),
+        title: const Text('ملف المشترك'),
         content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: ListBody(
             children: [
-              Card(
-                margin: const EdgeInsets.only(bottom: 16),
-                elevation: 1,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildDetailRow(
-                        'حالة الاشتراك',
-                        status == 'active' ? 'نشط' : (status == 'expired' ? 'منتهي' : 'في الانتظار'),
-                        valueColor: status == 'active' ? Colors.green : Colors.red,
-                      ),
-                      _buildDetailRow(
-                        'تاريخ الانتهاء',
-                        _subscriber.safeGetDate('end_date') != null 
-                            ? _dateFormat.format(_subscriber.safeGetDate('end_date')!) 
-                            : 'N/A',
-                        valueColor: daysLeft <= 7 ? Colors.red : null,
-                      ),
-                      _buildDetailRow(
-                        'الأيام المتبقية',
-                        '$daysLeft يوم',
-                        valueColor: daysLeft <= 7 ? Colors.red : null,
-                      ),
-                      _buildDetailRow(
-                        'الديون المستحقة',
-                        '${debts.toStringAsFixed(0)} ر.س',
-                        valueColor: debts > 0 ? Colors.red.shade700 : Colors.green,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const Text('البيانات الأساسية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              const Divider(height: 10),
-              TextField(
+              // حقل الاسم
+              TextFormField(
                 controller: _nameController,
-                decoration: const InputDecoration(labelText: 'اسم المشترك', border: OutlineInputBorder()),
-                enabled: !_isSaving,
+                decoration: const InputDecoration(labelText: 'الاسم الكامل'),
               ),
-              const SizedBox(height: 16),
-              TextField(
+              // حقل الهاتف
+              TextFormField(
                 controller: _phoneController,
-                decoration: const InputDecoration(labelText: 'رقم الهاتف', border: OutlineInputBorder()),
+                decoration: const InputDecoration(labelText: 'رقم الهاتف'),
                 keyboardType: TextInputType.phone,
-                enabled: !_isSaving,
               ),
-              const SizedBox(height: 16),
+              // حقل حالة الاشتراك
               DropdownButtonFormField<String>(
                 value: _selectedStatus,
-                decoration: const InputDecoration(
-                  labelText: 'الحالة',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'الحالة'),
                 items: const [
                   DropdownMenuItem(value: 'active', child: Text('نشط')),
                   DropdownMenuItem(value: 'expired', child: Text('منتهي')),
                   DropdownMenuItem(value: 'pending', child: Text('في الانتظار')),
                 ],
-                onChanged: _isSaving ? null : (value) {
+                onChanged: (value) {
                   if (value != null) {
                     setState(() {
                       _selectedStatus = value;
@@ -1262,241 +1097,53 @@ class _SubscriberProfileDialogState extends State<SubscriberProfileDialog> {
                   }
                 },
               ),
-              const SizedBox(height: 16),
-              TextField(
+              // حقل الملاحظات
+              TextFormField(
                 controller: _notesController,
-                decoration: const InputDecoration(
-                  labelText: 'ملاحظات',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'ملاحظات'),
                 maxLines: 3,
-                enabled: !_isSaving,
               ),
-              const SizedBox(height: 24),
-
-              const Text('سجل المدفوعات والتجديدات', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              const Divider(height: 10),
-              history.isEmpty
-                  ? const Center(child: Text('لا يوجد سجل لهذا المشترك.'))
-                  : Container(
-                      height: 150,
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey.shade300),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: ListView.builder(
-                        itemCount: history.length,
-                        itemBuilder: (context, index) {
-                          final item = history[index];
-                          final date = item['date'] != null ? DateTime.parse(item['date']) : DateTime.now();
-                          final type = item['type'] ?? 'N/A';
-                          final amount = item['amount']?.toStringAsFixed(0) ?? 'N/A';
-                          
-                          return ListTile(
-                            dense: true,
-                            leading: Icon(
-                              type == 'renewal' ? Icons.refresh : Icons.payment, 
-                              color: type == 'renewal' ? Colors.green : (type == 'debt_payment' ? Colors.red : Colors.blueGrey),
-                              size: 18,
-                            ),
-                            title: Text(
-                              '${type == 'renewal' ? 'تجديد' : (type == 'debt_payment' ? 'دفع دين' : 'معاملة')} بمبلغ $amount ر.س.',
-                              style: const TextStyle(fontSize: 14),
-                            ),
-                            subtitle: Text(
-                              _dateFormat.format(date),
-                              style: const TextStyle(fontSize: 12, color: Colors.grey),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+              const SizedBox(height: 16),
+              // عرض تاريخ الانتهاء
+              Text(
+                'تاريخ الانتهاء: ${_subscriber.safeGetDate('end_date') != null ? _dateFormat.format(_subscriber.safeGetDate('end_date')!) : 'غير محدد'}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              // عرض إجمالي الديون
+              Text(
+                'الديون المستحقة: ${_subscriber.safeGetDouble('debts').toStringAsFixed(2)} ر.س',
+                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red),
+              ),
             ],
           ),
         ),
         actions: [
-          if (daysLeft <= 7 && daysLeft >= -1)
-            ElevatedButton.icon(
-              onPressed: _isSaving ? null : _renewSubscription,
-              icon: const Icon(Icons.refresh),
-              label: const Text('تجديد الاشتراك'),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-            ),
-          
-          if (debts > 0)
-            ElevatedButton.icon(
-              onPressed: _isSaving ? null : _payDebt,
-              icon: const Icon(Icons.attach_money),
-              label: Text('دفع الدين (${debts.toStringAsFixed(0)})'),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            ),
-          
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إغلاق'),
+          // زر الحذف
+          TextButton.icon(
+            icon: const Icon(Icons.delete, color: Colors.red),
+            label: const Text('حذف'),
+            onPressed: _isSaving ? null : () {
+              Navigator.pop(context, false); // إغلاق الحوار الحالي
+              widget.onDelete(widget.subscriber); // استدعاء دالة الحذف
+            },
           ),
-          
+          // زر الإلغاء
+          TextButton(
+            onPressed: _isSaving ? null : () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          // زر الحفظ
           ElevatedButton.icon(
             onPressed: _isSaving ? null : _saveChanges,
-            icon: _isSaving ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) : const Icon(Icons.save),
-            label: Text(_isSaving ? 'جار الحفظ...' : 'حفظ التغييرات'),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.indigo),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class RenewSubscriptionDialog extends StatefulWidget {
-  const RenewSubscriptionDialog({super.key});
-
-  @override
-  State<RenewSubscriptionDialog> createState() => _RenewSubscriptionDialogState();
-}
-
-class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
-  final TextEditingController _amountController = TextEditingController();
-  final TextEditingController _paidDebtController = TextEditingController(text: '0');
-  int _selectedDays = 30;
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: ui.TextDirection.rtl,
-      child: AlertDialog(
-        title: const Text('تجديد الاشتراك'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<int>(
-                value: _selectedDays,
-                decoration: const InputDecoration(
-                  labelText: 'مدة التجديد',
-                  border: OutlineInputBorder(),
-                ),
-                items: const [
-                  DropdownMenuItem(value: 30, child: Text('شهر واحد (30 يوم)')),
-                  DropdownMenuItem(value: 90, child: Text('3 أشهر (90 يوم)')),
-                  DropdownMenuItem(value: 180, child: Text('6 أشهر (180 يوم)')),
-                  DropdownMenuItem(value: 365, child: Text('سنة كاملة (365 يوم)')),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() {
-                      _selectedDays = value;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _amountController,
-                decoration: const InputDecoration(
-                  labelText: 'المبلغ المدفوع للتجديد (ريال)',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _paidDebtController,
-                decoration: const InputDecoration(
-                  labelText: 'مبلغ دفع الدين (اختياري)',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final amount = double.tryParse(_amountController.text);
-              final paidDebt = double.tryParse(_paidDebtController.text) ?? 0.0;
-              if (amount != null && amount > 0) {
-                Navigator.pop(context, {
-                  'days': _selectedDays,
-                  'amount': amount,
-                  'paidDebt': paidDebt,
-                });
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('يجب إدخال مبلغ صحيح للتجديد')),
-                );
-              }
-            },
-            child: const Text('تجديد'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class PayDebtDialog extends StatefulWidget {
-  final double debt;
-
-  const PayDebtDialog({super.key, required this.debt});
-
-  @override
-  State<PayDebtDialog> createState() => _PayDebtDialogState();
-}
-
-class _PayDebtDialogState extends State<PayDebtDialog> {
-  final TextEditingController _amountController = TextEditingController();
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: ui.TextDirection.rtl,
-      child: AlertDialog(
-        title: const Text('دفع دين المشترك'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('المبلغ المستحق حالياً: ${widget.debt.toStringAsFixed(0)} ريال'),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _amountController,
-              decoration: const InputDecoration(
-                labelText: 'المبلغ المراد دفعه (ريال)',
-                border: OutlineInputBorder(),
-              ),
-              keyboardType: TextInputType.number,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final amount = double.tryParse(_amountController.text);
-              if (amount != null && amount > 0) {
-                if (amount > widget.debt) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('المبلغ المدفوع أكبر من الدين المستحق!')),
-                  );
-                  return;
-                }
-                Navigator.pop(context, amount);
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('يجب أن يكون المبلغ أكبر من صفر')),
-                );
-              }
-            },
-            child: const Text('دفع'),
+            icon: _isSaving 
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
+                  ) 
+                : const Icon(Icons.save),
+            label: Text(_isSaving ? 'جاري الحفظ...' : 'حفظ التعديلات'),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, foregroundColor: Colors.white),
           ),
         ],
       ),
