@@ -177,6 +177,8 @@ class _ClientsScreenState extends State<ClientsScreen> {
                       'password': passwordController.text,
                       'email': emailController.text,
                       'companyName': companyController.text,
+                      // تمرير الخطة
+                      'subscriptionPlan': selectedPlan, 
                     },
                   );
 
@@ -256,6 +258,8 @@ class _ClientsScreenState extends State<ClientsScreen> {
 
   Future<void> _toggleClientStatus(ParseObject client) async {
     final isActive = client.get<bool>('isActive') ?? false;
+    // جلب الخطة الحالية لمعرفة ما إذا كانت تجريبية
+    final plan = client.get<String>('subscriptionPlan') ?? 'Trial'; 
     
     final confirm = await showDialog<bool>(
       context: context,
@@ -288,6 +292,14 @@ class _ClientsScreenState extends State<ClientsScreen> {
     if (confirm == true) {
       try {
         client.set('isActive', !isActive);
+
+        // منطق تحديد تاريخ انتهاء جديد لمدة 14 يومًا إذا كان سيتم التفعيل والخطة تجريبية
+        if (!isActive && plan == 'Trial') {
+          // حساب تاريخ الانتهاء بعد 14 يومًا من الآن
+          final newExpiryDate = DateTime.now().add(const Duration(days: 14));
+          client.set('subscriptionExpiresAt', newExpiryDate);
+        }
+        
         await client.save();
         _showSuccess(isActive ? 'تم إيقاف العميل' : 'تم تفعيل العميل');
         _loadClients();
