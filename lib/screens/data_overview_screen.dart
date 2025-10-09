@@ -1,9 +1,6 @@
-// lib/screens/data_overview_screen.dart
-
 import 'package:flutter/material.dart';
-// ملاحظة: تم استبدال 'package:supabase_flutter/supabase_flutter.dart' بـ Parse Server
-import 'package:parse_server_sdk/parse_server_sdk.dart'; 
-import 'package:provider/provider.dart'; // 🔑 إضافة Provider
+import 'package:supabase_flutter/supabase_flutter.dart'; // 🔑 استخدام Supabase
+import 'package:provider/provider.dart';
 import 'dart:ui' as ui;
 import 'package:intl/intl.dart';
 
@@ -19,12 +16,14 @@ class DataOverviewScreen extends StatefulWidget {
 
 class _DataOverviewScreenState extends State<DataOverviewScreen> {
   // المتغيرات المحلية (خاصة بعدد المشتركين والمنتجات)
-  bool _isLoadingOther = true; // لتتبع تحميل بيانات المشتركين والمنتجات
+  bool _isLoadingOther = true;
   int subscribersCount = 0;
   int productsCount = 0;
   String? error;
     
-  ParseUser? _currentAdmin; 
+  // 🔑 كائن Supabase Client جاهز للاستخدام
+  final SupabaseClient _supabase = Supabase.instance.client;
+  String? _currentTenantId; // 🔑 معرف المستخدم الحالي (Tenant ID)
 
   // مُنسّق العملة
   final NumberFormat _currencyFormatter = NumberFormat.currency(
@@ -40,13 +39,13 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
   }
     
   Future<void> _initAndLoadOverview() async {
-    // التأكد من جلب المستخدم الحالي أولاً
-    _currentAdmin = await ParseUser.currentUser();
-    
+    // 🔑 جلب معرف المستخدم الحالي (UID) من Supabase Auth
+    final user = _supabase.auth.currentUser;
+    _currentTenantId = user?.id; // نعتبر أن UID هو Tenant ID
+
     if (mounted) {
-        if (_currentAdmin != null) {
+        if (_currentTenantId != null) {
             // 🔑 طلب جلب البيانات المالية من المدير الموحد لمرة واحدة فقط
-            // listen: false يعني أننا لا نريد إعادة بناء الواجهة من هنا
             Provider.of<FinancialStateManager>(context, listen: false).loadFinancialOverview();
             
             // جلب أعداد المشتركين والمنتجات بشكل محلي
@@ -60,25 +59,35 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
     }
   }
 
-  // 🔑 دالة لجلب عدد الكائنات في صنف معين وربطها بالـ Tenant Admin
-  Future<int> _fetchCount(String className) async {
-    // يجب أن تكون الدالة قادرة على التعامل مع _currentAdmin إذا كان لا يزال null
-    if (_currentAdmin == null) return 0;
+  // 🔑 دالة لجلب عدد الصفوف في جدول معين وربطها بالـ Tenant ID
+  Future<int> _fetchCount(String tableName) async {
+    if (_currentTenantId == null) return 0;
     
-    final query = QueryBuilder<ParseObject>(ParseObject(className))
-      ..whereEqualTo('tenantAdmin', _currentAdmin) 
-      ..count(); 
-        
-    final response = await query.query();
-    if (response.success) {
-      return response.count;
+    try {
+      // 🔑 استخدام Supabase API لجلب العدد
+      final response = await _supabase
+        .from(tableName)
+        .select('id', const FetchOptions(count: CountOption.exact)) // تحديد جلب العدد الدقيق
+        // 🔑 تصفية بناءً على عمود tenant_id
+        .eq('tenant_id', _currentTenantId!) 
+        .limit(1)
+        .execute();
+
+      if (response.error != null) {
+        throw Exception(response.error!.message);
+      }
+
+      // Supabase يرجع العدد في response.count
+      return response.count ?? 0;
+    } catch (e) {
+      // إرسال رسالة خطأ واضحة
+      throw Exception('فشل جلب عدد $tableName: ${e.toString()}');
     }
-    return 0;
   }
 
   // 🔑 دالة جديدة لجمع منطق التحميل المحلي (غير المالي)
   Future<void> _loadLocalCounts() async {
-    if (_currentAdmin == null) return; 
+    if (_currentTenantId == null) return; 
 
     setState(() {
       _isLoadingOther = true;
@@ -86,13 +95,13 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
     });
 
     try {
-      // جلب أعداد المنتجات والمشتركين
+      // 🔑 جلب أعداد المنتجات والمشتركين
+      // ملاحظة: نفترض أن أسماء الجداول في Supabase هي 'Subscribers' و 'Products'
       subscribersCount = await _fetchCount('Subscribers'); 
       productsCount = await _fetchCount('Products');
         
     } catch (e) {
-      // إسناد الخطأ المحلي هنا، وخطأ المدير المالي يتم التعامل معه في Consumer
-      error = e.toString();
+      error = e.toString().contains('Exception:') ? e.toString().split('Exception: ')[1] : e.toString();
     } finally {
       setState(() {
         _isLoadingOther = false;
@@ -145,12 +154,8 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
     return Consumer<FinancialStateManager>(
       builder: (context, financialState, child) {
         
-        // حالة التحميل الكلية = تحميل المحليات OR تحميل المالية
         final bool overallLoading = _isLoadingOther || financialState.isLoading;
-
-        // تحديد الخطأ الأهم للعرض
         final String? displayError = error ?? financialState.error;
-
 
         return Directionality(
           textDirection: ui.TextDirection.rtl,
@@ -168,7 +173,6 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
                               const Icon(Icons.error_outline, color: Colors.red, size: 50),
                               const SizedBox(height: 10),
                               Text(
-                                // عرض الخطأ الموحد
                                 'خطأ: ${displayError}',
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(color: Colors.red, fontSize: 16),
@@ -198,15 +202,16 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              // البطاقات المحلية
+                              // البطاقات المحلية (المشتركين والمنتجات)
                               _card('إجمالي المشتركين', '$subscribersCount', Icons.people, Colors.blue.shade700),
                               const SizedBox(height: 10),
                               _card('إجمالي المنتجات', '$productsCount', Icons.inventory_2, Colors.indigo.shade700),
                               const SizedBox(height: 10),
                               
-                              // 🔑 استخدام البيانات الموحدة من FinancialStateManager
+                              // 🔑 استخدام البيانات الموحدة من FinancialStateManager (المبيعات)
                               _card('عدد فواتير المبيعات', '${financialState.salesCount}', Icons.receipt_long, Colors.green.shade700),
                               const SizedBox(height: 10),
+                              // يتم تنسيق قيمة المبيعات بالجنيه
                               _card('إجمالي المبيعات (موحد)', _currencyFormatter.format(financialState.totalSales), Icons.monetization_on, Colors.orange.shade700),
                               
                               const SizedBox(height: 20),
@@ -214,7 +219,8 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
                               Padding(
                                 padding: const EdgeInsets.symmetric(vertical: 10),
                                 child: Text(
-                                  'معرف المدير الحالي (Tenant ID): ${_currentAdmin?.objectId ?? 'غير محدد'}',
+                                  // يعرض معرف المستخدم الحالي (Tenant ID)
+                                  'معرف المدير الحالي (Tenant ID): ${_currentTenantId ?? 'غير محدد'}',
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(color: Colors.grey, fontSize: 12, fontStyle: FontStyle.italic),
                                 ),
