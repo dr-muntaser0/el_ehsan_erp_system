@@ -12,8 +12,8 @@ dependencies:
   flutter_localizations:
     sdk: flutter
 
-  # Parse Server SDK
-  parse_server_sdk: ^8.0.0
+  # ✅ Supabase بدلاً من Parse
+  supabase_flutter: ^2.5.10
   
   # UI Components
   cupertino_icons: ^1.0.6
@@ -38,7 +38,6 @@ dependencies:
   
   # Excel file handling
   excel: ^4.0.6
-
   
   # Charts
   fl_chart: ^1.1.1
@@ -52,7 +51,7 @@ dependencies:
   # Permissions
   permission_handler: ^12.0.1
 
-  # local storg
+  # Local storage (Hive)
   hive: ^2.2.3
   hive_flutter: ^1.1.0
   path_provider: ^2.1.1
@@ -60,16 +59,16 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^6.0.0
+  flutter_lints: ^3.0.1
 
 flutter:
   uses-material-design: true
-  
+
   # Assets
   assets:
     - assets/images/
     - assets/icons/
-  
+
   # Fonts
   fonts:
     - family: Cairo
