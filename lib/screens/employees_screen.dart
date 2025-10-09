@@ -1,6 +1,6 @@
 // lib/screens/employees_screen.dart
 import 'package:flutter/material.dart';
-import 'package:parse_server_sdk/parse_server_sdk.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:ui' as ui;
 
 class EmployeesScreen extends StatefulWidget {
