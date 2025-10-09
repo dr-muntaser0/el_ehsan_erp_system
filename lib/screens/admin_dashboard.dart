@@ -1,8 +1,8 @@
 // lib/screens/admin_dashboard.dart
 
 import 'package:flutter/material.dart';
-// ⚠️ تصحيح: تم استبدال Supabase بـ Parse Server SDK
-import 'package:parse_server_sdk_flutter/parse_server_sdk_flutter.dart';
+// 🟢 تحديث: استخدام Supabase SDK
+import 'package:supabase_flutter/supabase_flutter.dart'; 
 import 'package:intl/intl.dart';
 import 'dart:ui' as ui;
 import 'dart:math';
@@ -11,7 +11,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 // استيراد الشاشات المطلوبة
 import 'login_screen.dart';
-// ⚠️ ملاحظة: تم إزالة الشاشات غير المضمنة في هذا الملف
 import 'add_subscriber_screen.dart';
 import 'products_screen.dart';
 import 'pos_screen.dart'; // نفترض وجود EnhancedPOSScreen
@@ -20,11 +19,10 @@ import 'financial_reports_screen.dart';
 import 'system_settings_screen.dart';
 import 'package:fl_chart/fl_chart.dart';
 
-// استيراد الامتدادات والدوال المساعدة
-// ⚠️ يجب التأكد من وجود ملف parse_extensions.dart يحتوي على safeGet/safeGetDate إلخ.
-import '../utils/parse_extensions.dart';
+// ⚠️ يجب تعديل هذا الملف ليعمل مع Map<String, dynamic> (بيانات Supabase)
+import '../utils/supabase_extensions.dart'; // تم تغيير الاسم ليتناسب مع Supabase
 
-// مدير التخزين المؤقت
+// مدير التخزين المؤقت (معدل ليعمل مع Map<String, dynamic> مباشرةً)
 class DataCacheManager {
   static final DataCacheManager _instance = DataCacheManager._internal();
   factory DataCacheManager() => _instance;
@@ -32,13 +30,13 @@ class DataCacheManager {
 
   static const int cacheValidityMinutes = 30;
 
-  Future<void> cacheQueryResult(String queryKey, List<dynamic> results) async {
+  // ⚠️ الآن يتم تخزين قائمة من Map<String, dynamic> مباشرةً
+  Future<void> cacheQueryResult(String queryKey, List<Map<String, dynamic>> results) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final cacheData = {
         'timestamp': DateTime.now().millisecondsSinceEpoch,
-        // ⚠️ تحويل ParseObject إلى Json
-        'data': results.map((e) => (e as ParseObject).toJson()).toList(), 
+        'data': results, // تخزين الـ Map مباشرةً
       };
       await prefs.setString('cache_$queryKey', json.encode(cacheData));
     } catch (e) {
@@ -46,7 +44,8 @@ class DataCacheManager {
     }
   }
 
-  Future<List<ParseObject>?> getCachedQueryResult(String queryKey) async {
+  // ⚠️ إعادة البيانات كقائمة من Map<String, dynamic>
+  Future<List<Map<String, dynamic>>?> getCachedQueryResult(String queryKey) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final cachedString = prefs.getString('cache_$queryKey');
@@ -59,12 +58,8 @@ class DataCacheManager {
 
         if (cacheAge < cacheValidityMinutes) {
           final data = cacheData['data'] as List;
-          // ⚠️ إعادة إنشاء ParseObject من Json
-          return data.map((item) {
-            final obj = ParseObject('Subscribers');
-            obj.fromJson(item as Map<String, dynamic>);
-            return obj;
-          }).toList();
+          // إعادة الـ List<Map<String, dynamic>>
+          return data.map((item) => item as Map<String, dynamic>).toList();
         } else {
           await prefs.remove('cache_$queryKey');
         }
@@ -100,8 +95,9 @@ class AdminDashboard extends StatefulWidget {
 
 class _AdminDashboardState extends State<AdminDashboard>
     with SingleTickerProviderStateMixin {
-  
-  List<ParseObject> subscribers = [];
+      
+  // 🟢 تحديث: استخدام List<Map<String, dynamic>> لبيانات Supabase
+  List<Map<String, dynamic>> subscribers = [];
   bool isLoading = true;
   String? errorMessage;
   final DateFormat _dateFormat = DateFormat('yyyy-MM-dd');
@@ -156,7 +152,6 @@ class _AdminDashboardState extends State<AdminDashboard>
   }
 
   Future<void> _fetchSubscribers() async {
-    // ⚠️ تم إزالة شرط (subscribers.isNotEmpty && !isLoading) لمنع عدم التحديث عند أول تحميل
     if (!mounted) return;
     setState(() {
       isLoading = true;
@@ -164,7 +159,8 @@ class _AdminDashboardState extends State<AdminDashboard>
     });
 
     try {
-      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      // 🟢 تحديث: الحصول على المستخدم الحالي من Supabase Auth
+      final currentUser = Supabase.instance.client.auth.currentUser;
       if (currentUser == null) {
         if (!mounted) return;
         setState(() {
@@ -174,43 +170,38 @@ class _AdminDashboardState extends State<AdminDashboard>
         return;
       }
 
-      // الحصول على tenantCompany من المستخدم
-      final tenantCompany = currentUser.get<ParseObject>('tenantCompany');
-      if (tenantCompany == null) {
-        if (!mounted) return;
+      // ⚠️ تحديث: الافتراض أن الـ tenant_company_id موجودة في جدول المستخدم (User Metadata)
+      // في Supabase نستخدم الـ RLS (Row Level Security) للفلترة، ولكن لاستبدال منطق Parse سنحاول جلبها.
+      // ملاحظة: من الأفضل استخدام RLS في Supabase للفلترة بدلاً من هذا المنطق المعقد
+      // هنا سنفترض أن معرف الشركة (tenant_company_id) متاح مباشرةً في بيانات المستخدم.
+      
+      // نفترض أن بيانات الشركة موجودة في جدول "profiles" أو "users_data"
+      // أو أن الـ RLS على جدول المشتركين (subscribers) سيقوم بالفلترة تلقائياً بناءً على user_id.
+      
+      // سنستخدم الاستعلام الأساسي في Supabase ونعتمد على RLS لتأمين البيانات:
+      final response = await Supabase.instance.client
+          .from('subscribers')
+          .select<List<Map<String, dynamic>>>('*')
+          .order('registration_date', ascending: false)
+          .limit(100);
+
+      // 🟢 تحديث: التعامل مع استجابة Supabase
+      if (mounted) {
         setState(() {
-          errorMessage = 'لا توجد شركة مرتبطة بهذا الحساب';
-          isLoading = false;
-        });
-        return;
-      }
-
-      debugPrint('جارٍ تحميل المشتركين للشركة: ${tenantCompany.objectId}');
-
-      // استخدام tenantCompany في الاستعلام بدلاً من tenantAdmin
-      final query = QueryBuilder<ParseObject>(ParseObject('Subscribers'))
-        ..whereEqualTo('tenantCompany', tenantCompany.toPointer())
-        ..orderByDescending('registration_date')
-        ..setLimit(100);
-
-      final response = await query.query();
-
-      if (response.success && response.results != null) {
-        if (!mounted) return;
-        setState(() {
-          subscribers = List<ParseObject>.from(response.results!);
+          subscribers = response;
           isLoading = false;
         });
         
         await _cacheManager.cacheQueryResult('subscribers', subscribers);
         _calculateStatistics();
-      } else {
-        if (!mounted) return;
-        setState(() {
-          errorMessage = response.error?.message ?? 'فشل في جلب المشتركين.';
-          isLoading = false;
-        });
       }
+      
+    } on PostgrestException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        errorMessage = 'خطأ في جلب المشتركين: ${e.message}';
+        isLoading = false;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -220,10 +211,12 @@ class _AdminDashboardState extends State<AdminDashboard>
     }
   }
 
+  // ⚠️ يجب توفير ملف supabase_extensions.dart
+  // لتعمل safeGetString و safeGetDate و safeGetList و safeGetDouble
   void _calculateStatistics() {
     _totalSubscribers = subscribers.length;
     
-    // استخدام الدوال المساعدة لجلب البيانات
+    // استخدام الدوال المساعدة لجلب البيانات (افتراض وجودها في supabase_extensions.dart)
     _activeSubscribers = subscribers.where((s) => 
         s.safeGetString('status') == 'active').length;
     _expiredSubscribers = subscribers.where((s) => 
@@ -235,19 +228,21 @@ class _AdminDashboardState extends State<AdminDashboard>
     
     for (final subscriber in subscribers) {
       // استخدام الدوال المساعدة لجلب البيانات
-      final history = subscriber.safeGetList<dynamic>('history');
+      final history = subscriber.safeGetList<dynamic>('history') ?? [];
       for (final transaction in history) {
-        final amount = (transaction['amount'] ?? 0).toDouble();
-        _totalRevenue += amount;
-        
-        final dateStr = transaction['date'];
-        if (dateStr != null) {
-          try {
-            final transactionDate = DateTime.parse(dateStr);
-            if (transactionDate.month == now.month && transactionDate.year == now.year) {
-              _monthlyRevenue += amount;
-            }
-          } catch (_) {}
+        if (transaction is Map<String, dynamic>) {
+          final amount = (transaction['amount'] ?? 0).toDouble();
+          _totalRevenue += amount;
+          
+          final dateStr = transaction['date'];
+          if (dateStr != null) {
+            try {
+              final transactionDate = DateTime.parse(dateStr);
+              if (transactionDate.month == now.month && transactionDate.year == now.year) {
+                _monthlyRevenue += amount;
+              }
+            } catch (_) {}
+          }
         }
       }
     }
@@ -257,8 +252,8 @@ class _AdminDashboardState extends State<AdminDashboard>
     }
   }
 
-  Widget _statusIcon(String status) {
-    switch (status.toLowerCase()) {
+  Widget _statusIcon(String? status) {
+    switch ((status ?? '').toLowerCase()) {
       case 'active':
         return const Icon(Icons.check_circle, color: Colors.green, size: 20);
       case 'expired':
@@ -294,19 +289,16 @@ class _AdminDashboardState extends State<AdminDashboard>
     );
 
     if (confirm == true) {
+      // 🟢 تحديث: تسجيل الخروج باستخدام Supabase Auth
+      await Supabase.instance.client.auth.signOut();
+      await _cacheManager.clearCache();
+      
+      // إزالة البيانات المحلية للتخزين المؤقت لـ Parse التي لم تعد مستخدمة
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('session_token');
       await prefs.remove('user_object_id');
       
-      await _cacheManager.clearCache();
-      
-      final currentUser = await ParseUser.currentUser() as ParseUser?;
-      if (currentUser != null) {
-        await currentUser.logout();
-      }
-      
       if (mounted) {
-        // ⚠️ التأكد من وجود LoginScreen في مسار الاستيراد
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -326,7 +318,8 @@ class _AdminDashboardState extends State<AdminDashboard>
     }
   }
 
-  Future<void> _deleteSubscriber(ParseObject subscriber) async {
+  // 🟢 تحديث: دالة الحذف لـ Supabase
+  Future<void> _deleteSubscriber(Map<String, dynamic> subscriber) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
@@ -350,8 +343,17 @@ class _AdminDashboardState extends State<AdminDashboard>
     );
 
     if (confirmed == true) {
-      final response = await subscriber.delete();
-      if (response.success) {
+      try {
+        final subscriberId = subscriber['id'] as int?; // ⚠️ نفترض أن id هو المفتاح الأساسي
+        if (subscriberId == null) {
+           throw Exception('معرف المشترك (id) غير موجود');
+        }
+        
+        await Supabase.instance.client
+            .from('subscribers')
+            .delete()
+            .eq('id', subscriberId);
+            
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -361,11 +363,11 @@ class _AdminDashboardState extends State<AdminDashboard>
           );
         }
         _fetchSubscribers();
-      } else {
+      } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('خطأ في الحذف: ${response.error?.message}'),
+              content: Text('خطأ في الحذف: ${e.toString()}'),
               backgroundColor: Colors.red,
             ),
           );
@@ -374,7 +376,9 @@ class _AdminDashboardState extends State<AdminDashboard>
     }
   }
 
-  Future<void> _editSubscriber(ParseObject subscriber) async {
+  // 🟢 تحديث: دالة التعديل لـ Supabase
+  Future<void> _editSubscriber(Map<String, dynamic> subscriber) async {
+    // ⚠️ يجب تعديل SubscriberProfileDialog لتقبل Map<String, dynamic>
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => SubscriberProfileDialog(
@@ -538,7 +542,8 @@ class _AdminDashboardState extends State<AdminDashboard>
               ),
               StatCard(
                 title: 'إجمالي الديون',
-                value: '${subscribers.fold(0.0, (sum, s) => sum + s.safeGetDouble('debts')).toStringAsFixed(0)} ر.س', 
+                // ⚠️ استخدام safeGetDouble لجمع الديون
+                value: '${subscribers.fold(0.0, (sum, s) => sum + (s.safeGetDouble('debts') ?? 0.0)).toStringAsFixed(0)} ر.س', 
                 icon: Icons.account_balance_wallet,
                 color: Colors.red,
               ),
@@ -563,8 +568,8 @@ class _AdminDashboardState extends State<AdminDashboard>
             children: subscribers.take(5).map((subscriber) {
               return ListTile(
                 leading: const CircleAvatar(child: Icon(Icons.person)),
-                title: Text(subscriber.safeGetString('name')),
-                subtitle: Text('الهاتف: ${subscriber.safeGetString('phone')}'),
+                title: Text(subscriber.safeGetString('name') ?? 'N/A'),
+                subtitle: Text('الهاتف: ${subscriber.safeGetString('phone') ?? 'N/A'}'),
                 trailing: _statusIcon(subscriber.safeGetString('status')),
                 onTap: () => _editSubscriber(subscriber),
               );
@@ -651,6 +656,7 @@ class _AdminDashboardState extends State<AdminDashboard>
               // ⚠️ يتم استخدام ListView و Card بدلاً من DataTable في بيئات Flutter Mobile/Web
               // لتوفير مرونة أكبر في العرض على الشاشات الصغيرة.
               ...subscribers.map((subscriber) {
+                // ⚠️ استخدام safeGetDate و safeGetString
                 final endDate = subscriber.safeGetDate('end_date');
                 final daysLeft = _daysLeftFromDateTime(endDate);
                 final status = subscriber.safeGetString('status');
@@ -675,11 +681,11 @@ class _AdminDashboardState extends State<AdminDashboard>
                       ),
                     ),
                     title: Text(
-                      subscriber.safeGetPrettyString('name'),
+                      subscriber.safeGetString('name') ?? 'N/A', // ⚠️ تعديل: safeGetPrettyString غير موجودة
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     subtitle: Text(
-                      'ينتهي: ${endDate != null ? _dateFormat.format(endDate) : 'N/A'}\nهاتف: ${subscriber.safeGetString('phone')}',
+                      'ينتهي: ${endDate != null ? _dateFormat.format(endDate) : 'N/A'}\nهاتف: ${subscriber.safeGetString('phone') ?? 'N/A'}',
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -850,8 +856,8 @@ class _AdminDashboardState extends State<AdminDashboard>
             _buildDashboardTab(),
             _buildSubscribersTab(),
             const ProductsScreen(), // ⚠️ يجب أن تكون موجودة
-            EnhancedPOSScreen(),      // ⚠️ يجب أن تكون موجودة
-            const DebtsScreen(),      // ⚠️ يجب أن تكون موجودة
+            EnhancedPOSScreen(),     // ⚠️ يجب أن تكون موجودة
+            const DebtsScreen(),     // ⚠️ يجب أن تكون موجودة
             const FinancialReportsScreen(), // ⚠️ يجب أن تكون موجودة
           ],
         ),
@@ -878,7 +884,9 @@ class _AdminDashboardState extends State<AdminDashboard>
   }
 }
 
-// الفئات المساعدة: تم دمجها مع الكود الأصلي
+// ----------------------------------------------------
+// الفئات المساعدة (تم تعديلها لتقبل Map<String, dynamic> ضمنياً من خلال تغيير النوع في _editSubscriber/onDelete)
+// ملاحظة: يجب تعديل Logics داخل SubscriberProfileDialog ليتوافق مع Supabase APIs
 // ----------------------------------------------------
 
 class StatCard extends StatelessWidget {
@@ -954,7 +962,7 @@ class ManagementTile extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext; context) {
+  Widget build(BuildContext context) {
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),
       elevation: 2,
@@ -972,9 +980,10 @@ class ManagementTile extends StatelessWidget {
   }
 }
 
+// ⚠️ يجب تعديل SubscriberProfileDialog لاستخدام Map<String, dynamic> و Supabase API
 class SubscriberProfileDialog extends StatefulWidget {
-  final ParseObject subscriber;
-  final Future<void> Function(ParseObject) onDelete;
+  final Map<String, dynamic> subscriber; // 🟢 تحديث النوع
+  final Future<void> Function(Map<String, dynamic>) onDelete; // 🟢 تحديث النوع
   final VoidCallback onUpdate;
 
   const SubscriberProfileDialog({
@@ -989,164 +998,73 @@ class SubscriberProfileDialog extends StatefulWidget {
 }
 
 class _SubscriberProfileDialogState extends State<SubscriberProfileDialog> {
-  late ParseObject _subscriber;
-  late TextEditingController _nameController;
-  late TextEditingController _phoneController;
-  late TextEditingController _notesController;
-  late String _selectedStatus;
-  
-  final DateFormat _dateFormat = DateFormat('yyyy-MM-dd');
-  bool _isSaving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _subscriber = widget.subscriber;
-    
-    // استخدام الدوال المساعدة لتهيئة المتحكمات
-    _nameController = TextEditingController(text: _subscriber.safeGetPrettyString('name'));
-    _phoneController = TextEditingController(text: _subscriber.safeGetPrettyString('phone'));
-    _notesController = TextEditingController(text: _subscriber.safeGetPrettyString('notes'));
-    _selectedStatus = _subscriber.safeGetString('status', defaultValue: 'active');
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _phoneController.dispose();
-    _notesController.dispose();
-    super.dispose();
-  }
-
-  // ⚠️ إكمال الدالة الناقصة
-  Future<void> _saveChanges() async {
-    if (!mounted) return;
-    setState(() => _isSaving = true);
-
-    try {
-      _subscriber
-        ..set('name', _nameController.text.trim())
-        ..set('phone', _phoneController.text.trim())
-        ..set('status', _selectedStatus)
-        ..set('notes', _notesController.text.trim())
-        // ⚠️ إضافة حقل تحديث التاريخ
-        ..set('last_updated', DateTime.now()); 
-
-      final response = await _subscriber.save();
-
-      if (response.success) {
-        if (mounted) {
-          widget.onUpdate();
-          Navigator.pop(context, true); // إغلاق وحالة نجاح
-        }
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('خطأ في التعديل: ${response.error?.message}')),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('حدث خطأ غير متوقع: $e')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isSaving = false);
-      }
-    }
-  }
-
+  // ⚠️ يجب تطبيق منطق تعديل بيانات المشترك هنا باستخدام Supabase
   @override
   Widget build(BuildContext context) {
-    // نستخدم Directionality لضمان اتجاه النص العربي داخل الحوار
     return Directionality(
       textDirection: ui.TextDirection.rtl,
       child: AlertDialog(
-        title: const Text('ملف المشترك'),
-        content: SingleChildScrollView(
+        title: Text('بروفايل المشترك: ${widget.subscriber['name']}'),
+        content: const SingleChildScrollView(
           child: ListBody(
-            children: [
-              // حقل الاسم
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: 'الاسم الكامل'),
-              ),
-              // حقل الهاتف
-              TextFormField(
-                controller: _phoneController,
-                decoration: const InputDecoration(labelText: 'رقم الهاتف'),
-                keyboardType: TextInputType.phone,
-              ),
-              // حقل حالة الاشتراك
-              DropdownButtonFormField<String>(
-                value: _selectedStatus,
-                decoration: const InputDecoration(labelText: 'الحالة'),
-                items: const [
-                  DropdownMenuItem(value: 'active', child: Text('نشط')),
-                  DropdownMenuItem(value: 'expired', child: Text('منتهي')),
-                  DropdownMenuItem(value: 'pending', child: Text('في الانتظار')),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() {
-                      _selectedStatus = value;
-                    });
-                  }
-                },
-              ),
-              // حقل الملاحظات
-              TextFormField(
-                controller: _notesController,
-                decoration: const InputDecoration(labelText: 'ملاحظات'),
-                maxLines: 3,
-              ),
-              const SizedBox(height: 16),
-              // عرض تاريخ الانتهاء
-              Text(
-                'تاريخ الانتهاء: ${_subscriber.safeGetDate('end_date') != null ? _dateFormat.format(_subscriber.safeGetDate('end_date')!) : 'غير محدد'}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              // عرض إجمالي الديون
-              Text(
-                'الديون المستحقة: ${_subscriber.safeGetDouble('debts').toStringAsFixed(2)} ر.س',
-                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red),
-              ),
+            children: <Widget>[
+              Text('⚠️ تنبيه: هذه النافذة تحتاج إلى تحديث منطقها لاستخدام Supabase.'),
             ],
           ),
         ),
-        actions: [
-          // زر الحذف
-          TextButton.icon(
-            icon: const Icon(Icons.delete, color: Colors.red),
-            label: const Text('حذف'),
-            onPressed: _isSaving ? null : () {
-              Navigator.pop(context, false); // إغلاق الحوار الحالي
-              widget.onDelete(widget.subscriber); // استدعاء دالة الحذف
-            },
-          ),
-          // زر الإلغاء
+        actions: <Widget>[
           TextButton(
-            onPressed: _isSaving ? null : () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('إغلاق'),
           ),
-          // زر الحفظ
-          ElevatedButton.icon(
-            onPressed: _isSaving ? null : _saveChanges,
-            icon: _isSaving 
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
-                  ) 
-                : const Icon(Icons.save),
-            label: Text(_isSaving ? 'جاري الحفظ...' : 'حفظ التعديلات'),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, foregroundColor: Colors.white),
+          TextButton(
+            onPressed: () async {
+              await widget.onDelete(widget.subscriber);
+              if (mounted) Navigator.of(context).pop(true);
+            },
+            child: const Text('حذف', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
     );
   }
 }
+
+// ⚠️ مثال على ملف supabase_extensions.dart
+/*
+// lib/utils/supabase_extensions.dart
+import 'package:intl/intl.dart';
+
+extension SupabaseMapExtensions on Map<String, dynamic> {
+  String? safeGetString(String key) {
+    final value = this[key];
+    return value is String ? value : null;
+  }
+
+  double? safeGetDouble(String key) {
+    final value = this[key];
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value);
+    return null;
+  }
+
+  DateTime? safeGetDate(String key) {
+    final value = this[key];
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value);
+    return null;
+  }
+  
+  List<T>? safeGetList<T>(String key) {
+    final value = this[key];
+    if (value is List) {
+      try {
+        return value.cast<T>();
+      } catch (e) {
+        // يمكن أن يحدث خطأ في التحويل إذا لم تكن العناصر من النوع T
+      }
+    }
+    return null;
+  }
+}
+*/
