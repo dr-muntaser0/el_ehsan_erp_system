@@ -1,6 +1,5 @@
-// lib/services/parse_service.dart
-import 'package:parse_server_sdk/parse_server_sdk.dart';
-
+// lib/services/supabase_service.dart
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 // استيراد الموديلات
 import '../models/employee.dart';
@@ -9,147 +8,119 @@ import '../models/product.dart';
 import '../models/financials.dart';
 import '../models/settings.dart';
 import '../models/role.dart';
-import 'dart:ui' as ui;
 
-class ParseService {
+class SupabaseService {
+  final SupabaseClient client = Supabase.instance.client;
+
   // --- المستخدمين (Authentication & Employee Data) ---
 
   /// تسجيل الدخول
-  Future<ParseResponse> login(String username, String password) async {
-    final user = ParseUser(username, password, null);
-    return await user.login();
+  Future<AuthResponse> login(String email, String password) async {
+    return await client.auth.signInWithPassword(email: email, password: password);
   }
 
   /// جلب موظف عن طريق البريد الإلكتروني
   Future<Employee?> getEmployeeByEmail(String email) async {
-    final query = QueryBuilder<ParseObject>(ParseObject('Employee'))
-      ..whereEqualTo('email', email);
+    final response = await client
+        .from('employees')
+        .select()
+        .eq('email', email)
+        .maybeSingle();
 
-    final response = await query.query();
-
-    if (response.success && response.results != null) {
-      final employeeObject = response.results!.first as ParseObject;
-      return Employee.fromParseObject(employeeObject);
-    }
-    return null;
+    if (response == null) return null;
+    return Employee.fromMap(response);
   }
 
   // --- الإعدادات (Settings) ---
 
   Future<Settings?> getSettings() async {
-    final query = QueryBuilder<ParseObject>(ParseObject('Settings'));
-    final response = await query.query();
-
-    if (response.success && response.results != null) {
-      final settingsObject = response.results!.first as ParseObject;
-      return Settings.fromParseObject(settingsObject);
-    }
-    return null;
+    final response = await client.from('settings').select().limit(1).maybeSingle();
+    if (response == null) return null;
+    return Settings.fromMap(response);
   }
 
-  Future<ParseResponse> updateSettings(Settings settings) async {
-    final settingsObject = ParseObject('Settings')
-      ..objectId = settings.objectId
-      ..set('app_name', settings.appName)
-      ..set('currency', settings.currency)
-      ..set('tax_rate', settings.taxRate)
-      ..set('discounts_enabled', settings.discountsEnabled)
-      ..set('subscription_prices', settings.subscriptionPrices);
-    return await settingsObject.save();
+  Future<void> updateSettings(Settings settings) async {
+    await client.from('settings').update({
+      'app_name': settings.appName,
+      'currency': settings.currency,
+      'tax_rate': settings.taxRate,
+      'discounts_enabled': settings.discountsEnabled,
+      'subscription_prices': settings.subscriptionPrices,
+    }).eq('id', settings.id);
   }
 
   // --- المشتركين (Subscribers) ---
 
   Future<List<Subscriber>> getSubscribers() async {
-    final query = QueryBuilder<ParseObject>(ParseObject('Subscribers'));
-    final response = await query.query();
+    final response = await client.from('subscribers').select();
 
-    if (response.success && response.results != null) {
-      return response.results!
-          .map((obj) => Subscriber.fromParseObject(obj))
-          .toList();
-    }
-    return [];
+    return (response as List<dynamic>)
+        .map((e) => Subscriber.fromMap(e))
+        .toList();
   }
 
-  Future<ParseResponse> addSubscriber(Subscriber subscriber) async {
-    final newSubscriber = ParseObject('Subscribers')
-      ..set('name', subscriber.name)
-      ..set('phone', subscriber.phone)
-      ..set('status', subscriber.status)
-      ..set('debts', subscriber.debts)
-      ..set('registration_date', subscriber.registrationDate)
-      ..set('history', subscriber.history.map((h) => h.toJson()).toList());
-    return await newSubscriber.save();
+  Future<void> addSubscriber(Subscriber subscriber) async {
+    await client.from('subscribers').insert({
+      'name': subscriber.name,
+      'phone': subscriber.phone,
+      'status': subscriber.status,
+      'debts': subscriber.debts,
+      'registration_date': subscriber.registrationDate?.toIso8601String(),
+      'history': subscriber.history.map((h) => h.toJson()).toList(),
+    });
   }
 
-  Future<ParseResponse> updateSubscriber(Subscriber subscriber) async {
-    final subscriberObject = ParseObject('Subscribers')
-      ..objectId = subscriber.objectId
-      ..set('name', subscriber.name)
-      ..set('phone', subscriber.phone)
-      ..set('status', subscriber.status)
-      ..set('debts', subscriber.debts)
-      ..set('registration_date', subscriber.registrationDate)
-      ..set('history', subscriber.history.map((h) => h.toJson()).toList());
-    return await subscriberObject.save();
+  Future<void> updateSubscriber(Subscriber subscriber) async {
+    await client.from('subscribers').update({
+      'name': subscriber.name,
+      'phone': subscriber.phone,
+      'status': subscriber.status,
+      'debts': subscriber.debts,
+      'registration_date': subscriber.registrationDate?.toIso8601String(),
+      'history': subscriber.history.map((h) => h.toJson()).toList(),
+    }).eq('id', subscriber.id);
   }
 
-  Future<ParseResponse> deleteSubscriber(String objectId) async {
-    final subscriber = ParseObject('Subscribers')..objectId = objectId;
-    return await subscriber.delete();
+  Future<void> deleteSubscriber(String id) async {
+    await client.from('subscribers').delete().eq('id', id);
   }
 
   // --- المنتجات (Products) ---
 
   Future<List<Product>> getProducts() async {
-    final query = QueryBuilder<ParseObject>(ParseObject('Products'));
-    final response = await query.query();
-
-    if (response.success && response.results != null) {
-      return response.results!
-          .map((obj) => Product.fromParseObject(obj))
-          .toList();
-    }
-    return [];
+    final response = await client.from('products').select();
+    return (response as List<dynamic>)
+        .map((e) => Product.fromMap(e))
+        .toList();
   }
 
-  Future<ParseResponse> addProduct(Product product) async {
-    final newProduct = ParseObject('Products')
-      ..set('name', product.name)
-      ..set('price', product.price)
-      ..set('stock', product.stock)
-      ..set('unit', product.unit);
-    return await newProduct.save();
+  Future<void> addProduct(Product product) async {
+    await client.from('products').insert({
+      'name': product.name,
+      'price': product.price,
+      'stock': product.stock,
+      'unit': product.unit,
+    });
   }
 
-  Future<ParseResponse> updateProduct(Product product) async {
-    final productObject = ParseObject('Products')
-      ..objectId = product.objectId
-      ..set('name', product.name)
-      ..set('price', product.price)
-      ..set('stock', product.stock)
-      ..set('unit', product.unit);
-    return await productObject.save();
+  Future<void> updateProduct(Product product) async {
+    await client.from('products').update({
+      'name': product.name,
+      'price': product.price,
+      'stock': product.stock,
+      'unit': product.unit,
+    }).eq('id', product.id);
   }
 
-  Future<ParseResponse> deleteProduct(String objectId) async {
-    final product = ParseObject('Products')..objectId = objectId;
-    return await product.delete();
+  Future<void> deleteProduct(String id) async {
+    await client.from('products').delete().eq('id', id);
   }
 
   // --- البيانات المالية (Financials) ---
 
   Future<Financials?> getFinancials() async {
-    final query = QueryBuilder<ParseObject>(ParseObject('Financials'));
-    final response = await query.query();
-
-    if (response.success && response.results != null) {
-      final financialsObject = response.results!.first as ParseObject;
-      return Financials.fromParseObject(financialsObject);
-    }
-    return null;
+    final response = await client.from('financials').select().limit(1).maybeSingle();
+    if (response == null) return null;
+    return Financials.fromMap(response);
   }
 }
-
-
