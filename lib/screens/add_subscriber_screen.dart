@@ -1,7 +1,7 @@
 // lib/screens/add_subscriber_screen.dart
 
 import 'package:flutter/material.dart';
-import 'package:parse_server_sdk/parse_server_sdk.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/intl.dart';
 import 'dart:ui' as ui; // ✅ استيراد dart:ui باسم مستعار
 
