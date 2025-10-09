@@ -1,7 +1,9 @@
-// lib/screens/employees_screen.dart
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:ui' as ui;
+
+// تعريف نوع الموظف ليتناسب مع البيانات المسترجعة من Supabase
+typedef Employee = Map<String, dynamic>;
 
 class EmployeesScreen extends StatefulWidget {
   const EmployeesScreen({super.key});
@@ -11,7 +13,8 @@ class EmployeesScreen extends StatefulWidget {
 }
 
 class _EmployeesScreenState extends State<EmployeesScreen> {
-  List<ParseObject> _employees = [];
+  // تغيير نوع القائمة ليتناسب مع Supabase
+  List<Employee> _employees = []; 
   bool _isLoading = true;
   bool _isSaving = false;
 
@@ -21,10 +24,19 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _salaryController = TextEditingController();
 
+  // الحصول على عميل Supabase
+  final SupabaseClient supabase = Supabase.instance.client;
+
   @override
   void initState() {
     super.initState();
-    _loadEmployees();
+    // التأكد من أن المستخدم الحالي مسجل الدخول قبل التحميل
+    if (supabase.auth.currentUser != null) {
+      _loadEmployees();
+    } else {
+      setState(() => _isLoading = false);
+      _showError('يرجى تسجيل الدخول أولاً.');
+    }
   }
 
   @override
@@ -37,100 +49,117 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     super.dispose();
   }
 
+  // **استبدال منطق جلب الموظفين بـ Supabase**
   Future<void> _loadEmployees() async {
     setState(() => _isLoading = true);
+    
+    final currentUserId = supabase.auth.currentUser?.id;
+    if (currentUserId == null) {
+      setState(() => _isLoading = false);
+      return;
+    }
 
     try {
-      final currentUser = await ParseUser.currentUser() as ParseUser?;
-      if (currentUser == null) return;
+      // جلب الموظفين المرتبطين بالمدير الحالي (tenant_admin_id)
+      final response = await supabase
+          .from('employees') // اسم الجدول
+          .select()
+          .eq('tenant_admin_id', currentUserId) // الشرط الرئيسي
+          .order('name', ascending: true); // الترتيب حسب الاسم
 
-      // التصحيح: استخدام QueryBuilder الصحيح
-      final query = QueryBuilder<ParseObject>(ParseObject('Employees'))
-        ..whereEqualTo('tenantAdmin', currentUser.toPointer())
-        ..orderByDescending('createdAt');
-
-      final response = await query.query();
-
-      if (response.success && response.results != null) {
-        setState(() {
-          _employees = response.results!.cast<ParseObject>();
-        });
-      } else {
-        _showError('فشل في تحميل الموظفين: ${response.error?.message}');
-      }
+      setState(() {
+        _employees = List<Employee>.from(response);
+      });
+    } on PostgrestException catch (e) {
+      _showError('فشل في تحميل الموظفين: ${e.message}');
     } catch (e) {
-      _showError('خطأ في تحميل الموظفين: $e');
+      _showError('خطأ غير متوقع: $e');
     } finally {
       setState(() => _isLoading = false);
     }
   }
 
+  // **استبدال منطق إضافة الموظف بـ Supabase (يتطلب خطوتين: Auth ثم جدول)**
   Future<void> _addEmployee() async {
-    if (_nameController.text.isEmpty ||
-        _emailController.text.isEmpty ||
-        _passwordController.text.isEmpty) {
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final phone = _phoneController.text.trim();
+    final salary = double.tryParse(_salaryController.text) ?? 3000.0;
+    
+    if (name.isEmpty || email.isEmpty || password.isEmpty) {
       _showError('يرجى ملء جميع الحقول المطلوبة');
       return;
     }
 
-    if (_passwordController.text.length < 6) {
+    if (password.length < 6) {
       _showError('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+      return;
+    }
+    
+    final currentUserId = supabase.auth.currentUser?.id;
+    if (currentUserId == null) {
+      _showError('خطأ: المستخدم المدير غير مسجل الدخول.');
       return;
     }
 
     setState(() => _isSaving = true);
 
     try {
-      final currentUser = await ParseUser.currentUser() as ParseUser?;
-      if (currentUser == null) throw Exception('المستخدم غير مسجل');
+      // **الخطوة 1: إنشاء حساب المستخدم في Supabase Auth**
+      final AuthResponse authResponse = await supabase.auth.signUp(
+        email: email,
+        password: password,
+        // يمكنك إضافة metadata هنا لتحديد نوع المستخدم، مثلاً:
+        // data: {'user_type': 'employee'},
+      );
+      
+      final newEmployeeUser = authResponse.user;
 
-      // أولاً: إنشاء حساب مستخدم للموظف في Back4App
-      final employeeUser = ParseUser(
-        _emailController.text.trim(),
-        _passwordController.text,
-        _emailController.text.trim(),
-      )
-        ..set('username', _emailController.text.trim())
-        ..set('email', _emailController.text.trim())
-        ..set('userType', 'employee');
-
-      final signUpResponse = await employeeUser.signUp();
-
-      if (signUpResponse.success) {
-        // ثانياً: إنشاء سجل في جدول Employees
-        final employeeRecord = ParseObject('Employees')
-          ..set('tenantAdmin', currentUser.toPointer())
-          ..set('user', employeeUser.toPointer())
-          ..set('name', _nameController.text.trim())
-          ..set('email', _emailController.text.trim())
-          ..set('phone', _phoneController.text.trim())
-          ..set('salary', double.tryParse(_salaryController.text) ?? 3000)
-          ..set('position', 'موظف')
-          ..set('isActive', true)
-          ..set('hireDate', DateTime.now());
-
-        final employeeResponse = await employeeRecord.save();
-
-        if (employeeResponse.success) {
-          _showSuccess('تم إضافة الموظف بنجاح');
-          
-          // تنظيف الحقول
-          _nameController.clear();
-          _emailController.clear();
-          _passwordController.clear();
-          _phoneController.clear();
-          _salaryController.clear();
-          
-          // إعادة تحميل قائمة الموظفين
-          _loadEmployees();
-        } else {
-          // إذا فشل حفظ سجل الموظف، نقوم بحذف حساب المستخدم
-          await employeeUser.delete();
-          throw Exception(employeeResponse.error?.message ?? 'فشل في إضافة سجل الموظف');
-        }
-      } else {
-        throw Exception(signUpResponse.error?.message ?? 'فشل في إنشاء حساب الموظف');
+      if (newEmployeeUser == null) {
+        throw Exception('فشل في إنشاء حساب المستخدم: ${authResponse.session?.user.email ?? 'غير معروف'}');
       }
+
+      // **الخطوة 2: إنشاء سجل في جدول Employees**
+      final employeeRecord = {
+        'tenant_admin_id': currentUserId, // ربط الموظف بالمدير الحالي
+        'user_id': newEmployeeUser.id,     // ربط سجل الموظف بحسابه في Auth
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'salary': salary,
+        'position': 'موظف', // افتراضي
+        'is_active': true,
+        'hire_date': DateTime.now().toIso8601String(),
+      };
+
+      final List<Employee> response = await supabase
+          .from('employees')
+          .insert(employeeRecord)
+          .select();
+
+      if (response.isNotEmpty) {
+        _showSuccess('تم إضافة الموظف بنجاح');
+        
+        // تنظيف الحقول
+        _nameController.clear();
+        _emailController.clear();
+        _passwordController.clear();
+        _phoneController.clear();
+        _salaryController.clear();
+        
+        _loadEmployees();
+      } else {
+        // إذا فشل حفظ سجل الموظف، نحتاج لإعادة ترتيب العملية أو التعامل مع خطأ Auth
+        // لا توجد طريقة مباشرة لحذف مستخدم Auth تم إنشاؤه بواسطة 'signUp' إلا عبر 'admin.deleteUser', 
+        // والتي تتطلب مفتاح الخدمة وتُنَفّذ عادةً في الـ Edge Functions/Backend.
+        // للتطبيق المباشر، سنكتفي بعرض الخطأ.
+        throw Exception('فشل في إضافة سجل الموظف في قاعدة البيانات.');
+      }
+    } on AuthException catch (e) {
+      _showError('خطأ في التسجيل: ${e.message}');
+    } on PostgrestException catch (e) {
+       _showError('خطأ في قاعدة البيانات: ${e.message}');
     } catch (e) {
       _showError('خطأ في إضافة الموظف: $e');
     } finally {
@@ -138,25 +167,40 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     }
   }
 
-  Future<void> _toggleEmployeeStatus(ParseObject employee, bool isActive) async {
-    try {
-      employee.set('isActive', isActive);
-      final response = await employee.save();
+  // **استبدال منطق تفعيل/تعطيل الموظف بـ Supabase**
+  Future<void> _toggleEmployeeStatus(Employee employee, bool isActive) async {
+    final employeeId = employee['id'];
+    if (employeeId == null) return;
 
-      if (response.success) {
-        _showSuccess('تم ${isActive ? 'تفعيل' : 'تعطيل'} الموظف بنجاح');
-        _loadEmployees();
-      } else {
-        throw Exception(response.error?.message ?? 'فشل في التحديث');
-      }
+    try {
+      // تحديث حقل is_active في جدول employees
+      await supabase
+          .from('employees')
+          .update({'is_active': isActive})
+          .eq('id', employeeId);
+
+      // تحديث حالة المستخدم في Auth (اختياري، ويتطلب مفتاح الخدمة/وظيفة)
+      // قد لا يكون ضرورياً إذا كان RLS يعتمد فقط على حقل is_active في جدول employees
+      // **ملاحظة:** لا يمكن تعطيل/تفعيل مستخدم Supabase Auth مباشرةً من العميل.
+      // يجب استخدام Edge Function أو Supabase Admin API.
+      // هنا، سنعتمد على التحديث في جدول `employees` فقط.
+
+      _showSuccess('تم ${isActive ? 'تفعيل' : 'تعطيل'} الموظف بنجاح');
+      _loadEmployees();
+    } on PostgrestException catch (e) {
+      _showError('فشل في تحديث حالة الموظف: ${e.message}');
     } catch (e) {
       _showError('خطأ في تحديث حالة الموظف: $e');
     }
   }
 
-  Future<void> _updateEmployeeSalary(ParseObject employee) async {
+  // **استبدال منطق تحديث الراتب بـ Supabase**
+  Future<void> _updateEmployeeSalary(Employee employee) async {
+    final employeeId = employee['id'];
+    if (employeeId == null) return;
+
     final controller = TextEditingController(
-      text: employee.get<num>('salary')?.toString() ?? '3000'
+      text: (employee['salary'] as num?)?.toStringAsFixed(0) ?? '3000'
     );
 
     await showDialog(
@@ -182,11 +226,18 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
               onPressed: () async {
                 final newSalary = double.tryParse(controller.text);
                 if (newSalary != null && newSalary > 0) {
-                  employee.set('salary', newSalary);
-                  final response = await employee.save();
-                  if (response.success && mounted) {
-                    _showSuccess('تم تحديث الراتب بنجاح');
-                    _loadEmployees();
+                  try {
+                    await supabase
+                        .from('employees')
+                        .update({'salary': newSalary})
+                        .eq('id', employeeId);
+                        
+                    if (mounted) {
+                      _showSuccess('تم تحديث الراتب بنجاح');
+                      _loadEmployees();
+                    }
+                  } on PostgrestException catch (e) {
+                    if (mounted) _showError('فشل التحديث: ${e.message}');
                   }
                 }
                 Navigator.pop(context);
@@ -199,14 +250,19 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     );
   }
 
-  Future<void> _deleteEmployee(ParseObject employee) async {
+  // **استبدال منطق حذف الموظف بـ Supabase**
+  Future<void> _deleteEmployee(Employee employee) async {
+    final employeeId = employee['id'];
+    final employeeName = employee['name'] as String? ?? 'غير معروف';
+    if (employeeId == null) return;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
           title: const Text('تأكيد الحذف'),
-          content: Text('هل أنت متأكد من حذف الموظف "${employee.get<String>('name')}"؟'),
+          content: Text('هل أنت متأكد من حذف الموظف "$employeeName"؟ سيتم حذف سجل الموظف ولكن قد يبقى حسابه معطلاً في نظام التوثيق.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -224,26 +280,34 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
 
     if (confirmed == true) {
       try {
-        final response = await employee.delete();
-        if (response.success) {
-          _showSuccess('تم حذف الموظف بنجاح');
-          _loadEmployees();
-        } else {
-          throw Exception(response.error?.message ?? 'فشل في الحذف');
-        }
+        // حذف سجل الموظف من جدول employees
+        await supabase
+            .from('employees')
+            .delete()
+            .eq('id', employeeId);
+        
+        // **ملاحظة:** لا يمكن حذف مستخدم Supabase Auth بشكل مباشر من العميل.
+        // يجب استخدام Edge Function أو Supabase Admin API لحذف حساب المستخدم المرتبط.
+
+        _showSuccess('تم حذف سجل الموظف بنجاح');
+        _loadEmployees();
+      } on PostgrestException catch (e) {
+        _showError('خطأ في حذف الموظف: ${e.message}');
       } catch (e) {
-        _showError('خطأ في حذف الموظف: $e');
+        _showError('خطأ غير متوقع في الحذف: $e');
       }
     }
   }
 
   void _showError(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.red),
     );
   }
 
   void _showSuccess(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.green),
     );
@@ -337,10 +401,20 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                               width: double.infinity,
                               child: ElevatedButton.icon(
                                 onPressed: _isSaving ? null : _addEmployee,
-                                icon: const Icon(Icons.person_add),
-                                label: const Text('إضافة موظف'),
+                                icon: _isSaving
+                                    ? const SizedBox(
+                                        height: 20,
+                                        width: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                        ),
+                                      )
+                                    : const Icon(Icons.person_add),
+                                label: Text(_isSaving ? 'جاري الإضافة...' : 'إضافة موظف'),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.blue,
+                                  foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(vertical: 16),
                                 ),
                               ),
@@ -372,20 +446,19 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                               itemCount: _employees.length,
                               itemBuilder: (context, index) {
                                 final employee = _employees[index];
-                                final isActive = employee.get<bool>('isActive') ?? false;
-                                final salary = employee.get<num>('salary')?.toDouble() ?? 0.0;
+                                final isActive = employee['is_active'] as bool? ?? false;
+                                final salary = (employee['salary'] as num?)?.toDouble() ?? 0.0;
                                 
-                                // التصحيح: استخدام get method بدلاً من property مباشرة
-                                final String email = employee.get<String>('email') ?? 'لا يوجد بريد';
-                                final String name = employee.get<String>('name') ?? 'غير معروف';
-                                final String phone = employee.get<String>('phone') ?? 'لا يوجد';
+                                final String email = employee['email'] as String? ?? 'لا يوجد بريد';
+                                final String name = employee['name'] as String? ?? 'غير معروف';
+                                final String phone = employee['phone'] as String? ?? 'لا يوجد';
 
                                 return Card(
                                   margin: const EdgeInsets.only(bottom: 8),
                                   child: ListTile(
                                     leading: CircleAvatar(
                                       backgroundColor: isActive ? Colors.green : Colors.grey,
-                                      child: Icon(
+                                      child: const Icon(
                                         Icons.person,
                                         color: Colors.white,
                                       ),
