@@ -1,44 +1,35 @@
 import 'package:flutter/material.dart';
-import 'package:parse_server_sdk/parse_server_sdk.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
-// 🔑 إضافة استيراد حزم Hive
+// استيراد Hive كما لديك سابقًا
 import 'package:hive_flutter/hive_flutter.dart';
 
-// Import screens
 import 'screens/login_screen.dart';
 import 'screens/admin_dashboard.dart';
 import 'screens/employee_dashboard.dart';
 import 'screens/super_admin_dashboard.dart';
 import 'dart:ui' as ui;
 
-// 🔑 استيراد مدير الحالة المالية
-import 'state/financial_state_manager.dart'; 
+import 'state/financial_state_manager.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 🟢 الخطوة 1: تهيئة Hive للتخزين المحلي (لتمكين الـ Caching)
+  // تهيئة Hive للتخزين المحلي إذا تريده
   await Hive.initFlutter();
-  // 🟢 الخطوة 2: افتح Box للتخزين المحلي (بنفس الاسم المُستخدم في DataService)
   await Hive.openBox('cacheBox');
-    
-  // تم تحديث قيم التهيئة بمفاتيح التطبيق الصحيحة من Back4App
-  await Parse().initialize(
-    'hkVolgUWhcLQxNka0GTCz5WDIefy4sfWPdtRykAS', // Application ID
-    'https://parseapi.back4app.com',
-    clientKey: 'Q5ULRbGLckHmHiCfJhnevAkkN0wvY6nwXpMhy7YX', // Client Key
-    debug: true,
-    liveQueryUrl: 'wss://hkVolgUWhcLQxNka0GTCz5WWhcLQxNka0GTCz5WDIefy4sfWPdtRykAS.back4app.io',
-    autoSendSessionId: true,
+
+  // تهيئة Supabase
+  await Supabase.initialize(
+    url: 'https://isaisocfjyvuflcrqdnx.supabase.co',
+    anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlzYWlzb2Nmanl2dWZsY3JxZG54Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk5NDg2NTcsImV4cCI6MjA3NTUyNDY1N30.TswKwWrf8WhGUREEInN8-r9M80KBHLFt4cyNFWoS0eY',
   );
 
-  // 🔑 ربط مدير الحالة بالتطبيق قبل تشغيله
   runApp(
     ChangeNotifierProvider(
-      // إنشاء نسخة واحدة من مدير الحالة المالية
-      create: (context) => FinancialStateManager(), 
+      create: (_) => FinancialStateManager(),
       child: const MyApp(),
     ),
   );
@@ -52,8 +43,6 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'نظام إدارة المكتبة',
       debugShowCheckedModeBanner: false,
-        
-      // تحسين الثيم
       theme: ThemeData(
         primarySwatch: Colors.indigo,
         primaryColor: Colors.indigo,
@@ -68,7 +57,7 @@ class MyApp extends StatelessWidget {
           elevation: 2,
           centerTitle: true,
         ),
-        cardTheme: CardTheme.of(context).copyWith( // تصحيح بسيط لاستخدام CardTheme بشكل أفضل
+        cardTheme: CardTheme.of(context).copyWith(
           elevation: 3,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -96,8 +85,6 @@ class MyApp extends StatelessWidget {
           fillColor: Colors.grey[50],
         ),
       ),
-        
-      // الثيم المظلم
       darkTheme: ThemeData(
         primarySwatch: Colors.indigo,
         colorScheme: ColorScheme.fromSeed(
@@ -111,28 +98,24 @@ class MyApp extends StatelessWidget {
           elevation: 2,
           centerTitle: true,
         ),
-        cardTheme: CardTheme.of(context).copyWith( // تصحيح بسيط لاستخدام CardTheme بشكل أفضل
+        cardTheme: CardTheme.of(context).copyWith(
           elevation: 3,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
         ),
       ),
-        
       themeMode: ThemeMode.system,
-        
-      // دعم اللغة العربية
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const [
-        Locale('ar', 'SA'), // العربية
-        Locale('en', 'US'), // الإنجليزية
+        Locale('ar', 'SA'),
+        Locale('en', 'US'),
       ],
       locale: const Locale('ar', 'SA'),
-        
       home: const SplashScreen(),
     );
   }
@@ -140,14 +123,12 @@ class MyApp extends StatelessWidget {
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
-
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> 
+class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-      
   late AnimationController _controller;
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
@@ -155,44 +136,27 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
-    
     _controller = AnimationController(
       duration: const Duration(seconds: 2),
       vsync: this,
     );
-    
-    _fadeAnimation = Tween<double>(
-      begin: 0.0,
-      end: 1.0,
-    ).animate(CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeIn,
-    ));
-    
-    _scaleAnimation = Tween<double>(
-      begin: 0.5,
-      end: 1.0,
-    ).animate(CurvedAnimation(
-      parent: _controller,
-      curve: Curves.elasticOut,
-    ));
+    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0)
+        .animate(CurvedAnimation(parent: _controller, curve: Curves.easeIn));
+    _scaleAnimation = Tween<double>(begin: 0.5, end: 1.0)
+        .animate(CurvedAnimation(parent: _controller, curve: Curves.elasticOut));
 
     _controller.forward();
     _checkLoginStatus();
   }
 
   Future<void> _checkLoginStatus() async {
-    // انتظار 3 ثواني للسبلاش
     await Future.delayed(const Duration(seconds: 3));
-    
-    final currentUser = await ParseUser.currentUser() as ParseUser?;
-    
+    final user = Supabase.instance.client.auth.currentUser;
+
     if (mounted) {
-      if (currentUser != null && currentUser.get('sessionToken') != null) {
-        // المستخدم مسجل دخول
-        _navigateToAppropriateScreen(currentUser);
+      if (user != null) {
+        _navigateToAppropriateScreen(user);
       } else {
-        // المستخدم غير مسجل دخول
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -201,18 +165,18 @@ class _SplashScreenState extends State<SplashScreen>
     }
   }
 
-  void _navigateToAppropriateScreen(ParseUser user) {
-    final String role = user.get<String>('role') ?? 'employee';
+  void _navigateToAppropriateScreen(User user) {
+    // في Supabase، دور المستخدم ممكن تخزّنه في عمود في الجدول مثل `role`
+    final role = user.userMetadata?['role']?.toString().toLowerCase() ?? 'employee';
     Widget nextScreen;
 
-    switch (role.toLowerCase()) {
+    switch (role) {
       case 'superadmin':
         nextScreen = const SuperAdminDashboard();
         break;
       case 'admin':
         nextScreen = const AdminDashboard();
         break;
-      case 'employee':
       default:
         nextScreen = const EmployeeDashboard();
         break;
