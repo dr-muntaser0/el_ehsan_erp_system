@@ -6,8 +6,12 @@ import 'login_screen.dart';
 import 'add_subscriber_screen.dart';
 import 'dart:ui' as ui;
 import 'pos_screen.dart'; // <--- تم إضافة استيراد شاشة المبيعات
-// يجب استيراد هذه أيضاً لعمل ويدجت StatCard
-// import 'admin_dashboard.dart'; 
+
+// تعريف نوع المشترك ليكون Map<String, dynamic> ليتناسب مع Supabase
+typedef Subscriber = Map<String, dynamic>;
+
+// **ملاحظة:** لتبسيط الكود، قمنا بتغيير نوع البيانات في التاريخ من DateTime إلى String 
+// حيث أن Supabase يقوم بإرجاع التواريخ كـ ISO 8601 String.
 
 class EmployeeDashboard extends StatefulWidget {
   const EmployeeDashboard({super.key});
@@ -19,10 +23,10 @@ class EmployeeDashboard extends StatefulWidget {
 class _EmployeeDashboardState extends State<EmployeeDashboard>
     with SingleTickerProviderStateMixin {
   
-  Future<List<ParseObject>>? _subscribersFuture;
+  // تغيير نوع الـ Future ليعمل مع Map<String, dynamic>
+  Future<List<Subscriber>>? _subscribersFuture;
   final DateFormat _dateFormat = DateFormat('yyyy-MM-dd');
-  // تم تغيير طول TabController إلى 4 ليتضمن علامة تبويب المبيعات
-  late TabController _tabController; 
+  late TabController _tabController;
   String _searchQuery = '';
   String _selectedStatusFilter = 'الكل';
 
@@ -32,11 +36,14 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
   int _expiredSubscribers = 0;
   int _expiringThisWeek = 0;
 
+  // الوصول إلى عميل Supabase
+  final supabase = Supabase.instance.client;
+
   @override
   void initState() {
     super.initState();
     // تغيير الطول إلى 4
-    _tabController = TabController(length: 4, vsync: this); 
+    _tabController = TabController(length: 4, vsync: this);
     _subscribersFuture = _fetchSubscribers();
   }
 
@@ -46,45 +53,58 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
     super.dispose();
   }
 
-  int _daysLeft(String? endDateString) {
-    if (endDateString == null) return 0;
+  // دالة مساعدة لجلب التاريخ من الـ Map
+  DateTime? _getEndDate(Subscriber s) {
+    final dateString = s['end_date'] as String?;
+    if (dateString == null) return null;
     try {
-      final endDate = DateTime.parse(endDateString);
-      final now = DateTime.now();
-      return endDate.difference(now).inDays;
+      return DateTime.parse(dateString);
     } catch (_) {
-      return 0;
+      return null;
     }
   }
 
   int _daysLeftFromDateTime(DateTime? endDate) {
     if (endDate == null) return 0;
     final now = DateTime.now();
-    return endDate.difference(now).inDays;
+    // استخدام difference.inDays ليكون متسقاً، مع الانتباه للوقت
+    return endDate.difference(now).inDays; 
   }
 
-  Future<List<ParseObject>> _fetchSubscribers() async {
-    final query = QueryBuilder<ParseObject>(ParseObject('Subscribers'))
-      ..orderByAscending('end_date');
-    final response = await query.query();
-    
-    if (response.success && response.results != null) {
-      final subscribers = List<ParseObject>.from(response.results!);
+  // **تعديل دالة جلب المشتركين لاستخدام Supabase**
+  Future<List<Subscriber>> _fetchSubscribers() async {
+    try {
+      final response = await supabase
+          .from('Subscribers') // اسم الجدول في Supabase
+          .select()
+          .order('end_date', ascending: true); // الترتيب
+      
+      // Supabase يرجع List<Map<String, dynamic>>
+      final subscribers = List<Subscriber>.from(response);
+
       _updateStatistics(subscribers);
       return subscribers;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('فشل جلب المشتركين: $error'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return [];
     }
-    return [];
   }
 
-  void _updateStatistics(List<ParseObject> subscribers) {
+  void _updateStatistics(List<Subscriber> subscribers) {
     setState(() {
       _totalSubscribers = subscribers.length;
-      _activeSubscribers = subscribers.where((s) => 
-          s.get<String>('status') == 'active').length;
-      _expiredSubscribers = subscribers.where((s) => 
-          s.get<String>('status') == 'expired').length;
+      _activeSubscribers = subscribers.where((s) => s['status'] == 'active').length;
+      _expiredSubscribers = subscribers.where((s) => s['status'] == 'expired').length;
+      
       _expiringThisWeek = subscribers.where((s) {
-        final endDate = s.get<DateTime>('end_date');
+        final endDate = _getEndDate(s);
         if (endDate == null) return false;
         final days = _daysLeftFromDateTime(endDate);
         return days >= 0 && days <= 7;
@@ -98,11 +118,12 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
     });
   }
 
-  List<ParseObject> _filterSubscribers(List<ParseObject> subscribers) {
+  List<Subscriber> _filterSubscribers(List<Subscriber> subscribers) {
     return subscribers.where((s) {
-      final name = (s.get<String>('name') ?? '').toLowerCase();
-      final phone = s.get<String>('phone') ?? '';
-      final status = s.get<String>('status') ?? '';
+      final name = (s['name'] as String? ?? '').toLowerCase();
+      final phone = s['phone'] as String? ?? '';
+      final status = s['status'] as String? ?? '';
+      final endDate = _getEndDate(s);
       
       bool matchesSearch = _searchQuery.isEmpty ||
           name.contains(_searchQuery.toLowerCase()) ||
@@ -111,17 +132,17 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
       bool matchesStatus = _selectedStatusFilter == 'الكل' ||
           (_selectedStatusFilter == 'نشط' && status == 'active') ||
           (_selectedStatusFilter == 'منتهي' && status == 'expired') ||
-          (_selectedStatusFilter == 'قريب الانتهاء' && 
-           _daysLeftFromDateTime(s.get<DateTime>('end_date')) <= 7 &&
-           _daysLeftFromDateTime(s.get<DateTime>('end_date')) >= 0);
+          (_selectedStatusFilter == 'قريب الانتهاء' &&
+           _daysLeftFromDateTime(endDate) <= 7 &&
+           _daysLeftFromDateTime(endDate) >= 0);
       
       return matchesSearch && matchesStatus;
     }).toList();
   }
 
+  // **تعديل دالة تسجيل الخروج لاستخدام Supabase**
   Future<void> _logout() async {
-    final currentUser = await ParseUser.currentUser() as ParseUser?;
-    if (currentUser != null) await currentUser.logout();
+    await supabase.auth.signOut();
     if (mounted) {
       Navigator.pushReplacement(
         context,
@@ -130,29 +151,25 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
     }
   }
 
-  Future<void> _renewSubscription(ParseObject subscriber) async {
+  // **تعديل دالة تجديد الاشتراك لاستخدام Supabase**
+  Future<void> _renewSubscription(Subscriber subscriber) async {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (context) => const _RenewSubscriptionDialog(),
     );
 
     if (result != null) {
-      // تجديد الاشتراك
-      final currentEndDate = subscriber.get<DateTime>('end_date') ?? DateTime.now();
+      final currentEndDate = _getEndDate(subscriber) ?? DateTime.now();
       
       // ابدأ من اليوم إذا كان الاشتراك منتهيًا، أو من تاريخ الانتهاء الحالي إذا كان نشطًا
-      DateTime newStartDate = currentEndDate.isAfter(DateTime.now()) 
-          ? currentEndDate 
+      DateTime newStartDate = currentEndDate.isAfter(DateTime.now())
+          ? currentEndDate
           : DateTime.now();
           
       final newEndDate = newStartDate.add(Duration(days: result['days']));
       
-      subscriber.set('end_date', newEndDate);
-      subscriber.set('status', 'active');
-      subscriber.set('last_updated', DateTime.now().toIso8601String());
-      
-      // إضافة إلى التاريخ
-      final currentHistory = subscriber.get<List<dynamic>>('history') ?? [];
+      // تجهيز بيانات التحديث
+      final currentHistory = subscriber['history'] as List<dynamic>? ?? [];
       currentHistory.add({
         'transaction_id': 'TXN_${DateTime.now().millisecondsSinceEpoch}',
         'type': 'تجديد',
@@ -162,11 +179,22 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
         'is_paid': true,
         'notes': 'تجديد اشتراك - ${result['type']}',
       });
-      subscriber.set('history', currentHistory);
 
-      final response = await subscriber.save();
-      
-      if (response.success) {
+      final updateData = {
+        'end_date': newEndDate.toIso8601String(),
+        'status': 'active',
+        'last_updated': DateTime.now().toIso8601String(),
+        'history': currentHistory,
+      };
+
+      // عملية التحديث في Supabase
+      try {
+        await supabase
+            .from('Subscribers')
+            .update(updateData)
+            .eq('id', subscriber['id']) // يفترض وجود عمود 'id' كـ Primary Key
+            .select();
+        
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -176,23 +204,32 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
           );
         }
         _updateUI();
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('فشل تجديد الاشتراك: $error'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
       }
     }
   }
   
-  // دالة جديدة لدفع الدين
-  Future<void> _payDebt(ParseObject subscriber) async {
-    final currentDebt = subscriber.get<double>('debts') ?? 0.0;
+  // **تعديل دالة دفع الدين لاستخدام Supabase**
+  Future<void> _payDebt(Subscriber subscriber) async {
+    final currentDebt = (subscriber['debts'] as num?)?.toDouble() ?? 0.0;
 
     if (currentDebt <= 0) {
-       if (mounted) {
-         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('لا توجد ديون مستحقة على هذا المشترك.'),
-            backgroundColor: Colors.blueGrey,
-          ),
-        );
-       }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+           const SnackBar(
+             content: Text('لا توجد ديون مستحقة على هذا المشترك.'),
+             backgroundColor: Colors.blueGrey,
+           ),
+         );
+        }
       return;
     }
     
@@ -204,11 +241,9 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
     if (paidAmount != null && paidAmount > 0) {
       // تحديث قيمة الدين
       final newDebt = currentDebt - paidAmount;
-      subscriber.set('debts', newDebt > 0 ? newDebt : 0.0);
-      subscriber.set('last_updated', DateTime.now().toIso8601String());
       
       // إضافة إلى التاريخ
-      final currentHistory = subscriber.get<List<dynamic>>('history') ?? [];
+      final currentHistory = subscriber['history'] as List<dynamic>? ?? [];
       currentHistory.add({
         'transaction_id': 'DEBTPAY_${DateTime.now().millisecondsSinceEpoch}',
         'type': 'دفع دين',
@@ -219,11 +254,21 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
         'is_paid': true,
         'notes': 'تسديد دين',
       });
-      subscriber.set('history', currentHistory);
-
-      final response = await subscriber.save();
       
-      if (response.success) {
+      final updateData = {
+        'debts': newDebt > 0 ? newDebt : 0.0,
+        'last_updated': DateTime.now().toIso8601String(),
+        'history': currentHistory,
+      };
+
+      // عملية التحديث في Supabase
+      try {
+        await supabase
+            .from('Subscribers')
+            .update(updateData)
+            .eq('id', subscriber['id']) // يفترض وجود عمود 'id' كـ Primary Key
+            .select();
+
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -233,31 +278,28 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
           );
         }
         _updateUI();
-      } else {
-         if (mounted) {
-           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('فشل تسجيل الدفع: ${response.error?.message}'),
-              backgroundColor: Colors.red,
-            ),
-          );
-         }
+      } catch (error) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+             SnackBar(
+               content: Text('فشل تسجيل الدفع: $error'),
+               backgroundColor: Colors.red,
+             ),
+           );
+          }
       }
     }
   }
   
-  Future<void> _showSubscriberDetails(ParseObject subscriber) async {
-    // هذه الدالة ستعرض تفاصيل المشترك وتسمح بدفع الدين من داخل الديالوج
+  Future<void> _showSubscriberDetails(Subscriber subscriber) async {
     await showDialog(
       context: context,
       builder: (context) => _SubscriberDetailsDialog(
         subscriber: subscriber,
-        // عند دفع الدين من داخل الديالوج، سيتم استدعاء هذه الدالة
         onDebtPaid: () => _payDebt(subscriber), 
       ),
     );
-    // تحديث الواجهة عند العودة للتأكد من تحديث حالة الدين
-    _updateUI(); 
+    _updateUI();
   }
 
 
@@ -298,7 +340,7 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
             tabs: const [
               Tab(icon: Icon(Icons.dashboard), text: 'الرئيسية'),
               Tab(icon: Icon(Icons.people), text: 'المشتركين'),
-              Tab(icon: Icon(Icons.shopping_cart), text: 'المبيعات'), // <--- علامة تبويب جديدة
+              Tab(icon: Icon(Icons.shopping_cart), text: 'المبيعات'), 
               Tab(icon: Icon(Icons.bar_chart), text: 'الإحصائيات'),
             ],
           ),
@@ -308,12 +350,13 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
           children: [
             _buildDashboardTab(),
             _buildSubscribersTab(),
-            EnhancedPOSScreen(), // <--- شاشة المبيعات
+            const EnhancedPOSScreen(), // <--- شاشة المبيعات (يفترض أنها جاهزة)
             _buildStatisticsTab(),
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () async {
+            // يمكن تمرير Supabase client إلى AddSubscriberScreen إذا لزم الأمر
             final added = await Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const AddSubscriberScreen()),
@@ -387,7 +430,7 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
                     ),
                   ),
                   const SizedBox(height: 16),
-                  FutureBuilder<List<ParseObject>>(
+                  FutureBuilder<List<Subscriber>>(
                     future: _subscribersFuture,
                     builder: (context, snapshot) {
                       if (snapshot.connectionState == ConnectionState.waiting) {
@@ -396,7 +439,7 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
                       
                       final subscribers = snapshot.data ?? [];
                       final expiringSubscribers = subscribers.where((s) {
-                        final endDate = s.get<DateTime>('end_date');
+                        final endDate = _getEndDate(s);
                         if (endDate == null) return false;
                         final days = _daysLeftFromDateTime(endDate);
                         return days >= 0 && days <= 7;
@@ -408,8 +451,8 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
 
                       return Column(
                         children: expiringSubscribers.map((s) {
-                          final name = s.get<String>('name') ?? '—';
-                          final days = _daysLeftFromDateTime(s.get<DateTime>('end_date'));
+                          final name = s['name'] as String? ?? '—';
+                          final days = _daysLeftFromDateTime(_getEndDate(s));
                           return ListTile(
                             leading: CircleAvatar(
                               backgroundColor: Colors.orange,
@@ -492,7 +535,7 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
         ),
         // قائمة المشتركين
         Expanded(
-          child: FutureBuilder<List<ParseObject>>(
+          child: FutureBuilder<List<Subscriber>>(
             future: _subscribersFuture,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
@@ -522,10 +565,10 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
                 itemCount: filteredSubscribers.length,
                 itemBuilder: (context, index) {
                   final s = filteredSubscribers[index];
-                  final name = s.get<String>('name') ?? '—';
-                  final phone = s.get<String>('phone') ?? '—';
-                  final status = s.get<String>('status') ?? 'غير محدد';
-                  final endDate = s.get<DateTime>('end_date');
+                  final name = s['name'] as String? ?? '—';
+                  final phone = s['phone'] as String? ?? '—';
+                  final status = s['status'] as String? ?? 'غير محدد';
+                  final endDate = _getEndDate(s);
                   final days = _daysLeftFromDateTime(endDate);
 
                   Color statusColor = Colors.grey;
@@ -600,7 +643,7 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
   }
 
   Widget _buildStatisticsTab() {
-    return FutureBuilder<List<ParseObject>>(
+    return FutureBuilder<List<Subscriber>>(
       future: _subscribersFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -618,7 +661,7 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
         };
         
         for (final s in subscribers) {
-          final days = _daysLeftFromDateTime(s.get<DateTime>('end_date'));
+          final days = _daysLeftFromDateTime(_getEndDate(s));
           if (days < 0) {
             daysDistribution['< 0'] = daysDistribution['< 0']! + 1;
           } else if (days <= 7) {
@@ -712,7 +755,7 @@ class _EmployeeDashboardState extends State<EmployeeDashboard>
   }
 }
 
-// ويدجت مساعدة لبطاقة الإحصاء (مكررة لضمان عمل هذا الملف بشكل مستقل)
+// ويدجت مساعدة لبطاقة الإحصاء
 class _StatCard extends StatelessWidget {
   final String title;
   final String value;
@@ -765,7 +808,7 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-// ويدجت مساعدة لتجديد الاشتراك (مكررة لضمان عمل هذا الملف بشكل مستقل)
+// ويدجت مساعدة لتجديد الاشتراك
 class _RenewSubscriptionDialog extends StatefulWidget {
   const _RenewSubscriptionDialog();
 
@@ -843,7 +886,7 @@ class _RenewSubscriptionDialogState extends State<_RenewSubscriptionDialog> {
   }
 }
 
-// ويدجت مساعدة لدفع الدين (مكررة لضمان عمل هذا الملف بشكل مستقل)
+// ويدجت مساعدة لدفع الدين
 class _PayDebtDialog extends StatefulWidget {
   final double currentDebt;
 
@@ -877,7 +920,7 @@ class _PayDebtDialogState extends State<_PayDebtDialog> {
       return;
     }
     if (amount > widget.currentDebt) {
-       ScaffoldMessenger.of(context).showSnackBar(
+        ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('المبلغ المدفوع أكبر من الدين المستحق: ${widget.currentDebt.toStringAsFixed(2)} جنيه')),
       );
       return;
@@ -929,44 +972,43 @@ class _PayDebtDialogState extends State<_PayDebtDialog> {
 
 // ويدجت مساعدة لعرض تفاصيل المشترك
 class _SubscriberDetailsDialog extends StatelessWidget {
-  final ParseObject subscriber;
-  final VoidCallback onDebtPaid; // للتعامل مع دفع الدين من الـ State
+  final Subscriber subscriber; // تم تغيير النوع إلى Map
+  final VoidCallback onDebtPaid;
 
   const _SubscriberDetailsDialog({
     required this.subscriber,
     required this.onDebtPaid,
   });
 
-  Widget _buildDetailRow(String label, String value, {Color? valueColor}) {
+  Widget _buildDetailRow(String label, String value, {Color? color}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 4.0),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
           Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.bold),
+            value,
+            style: TextStyle(fontWeight: FontWeight.bold, color: color),
           ),
-          const SizedBox(width: 8),
-          Expanded(child: Text(value, style: TextStyle(color: valueColor))),
         ],
       ),
     );
   }
-  
-  String _formatDate(dynamic date) {
-    if (date is DateTime) {
+
+  // دالة مساعدة للحصول على تاريخ الانتهاء
+  String _getFormattedEndDate(Subscriber s) {
+    final dateString = s['end_date'] as String?;
+    if (dateString == null) return "غير محدد";
+    try {
+      final date = DateTime.parse(dateString);
       return DateFormat('yyyy-MM-dd').format(date);
-    } else if (date is String) {
-      try {
-        return DateFormat('yyyy-MM-dd').format(DateTime.parse(date));
-      } catch (_) {
-        return 'غير محدد';
-      }
+    } catch (_) {
+      return "تاريخ غير صالح";
     }
-    return 'غير محدد';
   }
-  
+
+  // دالة مساعدة لحساب الأيام المتبقية
   int _daysLeftFromDateTime(DateTime? endDate) {
     if (endDate == null) return 0;
     final now = DateTime.now();
@@ -975,38 +1017,14 @@ class _SubscriberDetailsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = subscriber.get<String>('name') ?? '—';
-    final phone = subscriber.get<String>('phone') ?? '—';
-    final status = subscriber.get<String>('status') ?? 'غير محدد';
-    final endDate = subscriber.get<DateTime>('end_date');
-    final registrationDate = subscriber.get<String>('registration_date');
-    final notes = subscriber.get<String>('notes') ?? 'لا توجد ملاحظات';
-    final daysLeft = _daysLeftFromDateTime(endDate);
-    final debts = subscriber.get<double>('debts') ?? 0.0;
-    final history = subscriber.get<List<dynamic>>('history') ?? [];
+    final name = subscriber['name'] as String? ?? '—';
+    final phone = subscriber['phone'] as String? ?? '—';
+    final status = subscriber['status'] as String? ?? '—';
+    final debts = (subscriber['debts'] as num?)?.toDouble() ?? 0.0;
+    final endDate = subscriber['end_date'] as String?;
+    final daysLeft = _daysLeftFromDateTime(endDate != null ? DateTime.tryParse(endDate) : null);
+    final history = subscriber['history'] as List<dynamic>? ?? [];
 
-    Color statusColor = Colors.grey;
-    String statusText = status;
-
-    if (status == 'active') {
-      if (daysLeft < 0) {
-        statusText = 'منتهي';
-        statusColor = Colors.red;
-      } else if (daysLeft <= 7) {
-        statusText = 'قريب الانتهاء';
-        statusColor = Colors.orange;
-      } else {
-        statusText = 'نشط';
-        statusColor = Colors.green;
-      }
-    } else if (status == 'expired') {
-      statusText = 'منتهي';
-      statusColor = Colors.red;
-    } else if (status == 'pending') {
-      statusText = 'في الانتظار';
-      statusColor = Colors.grey;
-    }
-    
     return Directionality(
       textDirection: ui.TextDirection.rtl,
       child: AlertDialog(
@@ -1016,77 +1034,60 @@ class _SubscriberDetailsDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildDetailRow('الاسم:', name),
-              _buildDetailRow('الهاتف:', phone),
-              _buildDetailRow('الحالة:', statusText, valueColor: statusColor),
-              _buildDetailRow('تاريخ التسجيل:', registrationDate != null ? _formatDate(registrationDate) : 'غير محدد'),
-              _buildDetailRow(
-                'تاريخ الانتهاء:', 
-                endDate != null ? _formatDate(endDate) : 'غير محدد',
-                valueColor: daysLeft <= 7 && daysLeft >= 0 ? Colors.orange.shade700 : null,
-              ),
-              _buildDetailRow(
-                'الأيام المتبقية:', 
-                daysLeft > 0 ? '$daysLeft أيام' : (daysLeft == 0 ? 'ينتهي اليوم' : '${daysLeft.abs()} يوم متأخر'),
-                valueColor: statusColor,
-              ),
-              _buildDetailRow('الديون:', '${debts.toStringAsFixed(2)} جنيه', valueColor: debts > 0 ? Colors.red : Colors.green),
-              _buildDetailRow('ملاحظات:', notes),
+              _buildDetailRow('الاسم', name),
+              _buildDetailRow('الهاتف', phone),
+              _buildDetailRow('الحالة', status == 'active' ? 'نشط' : 'منتهي', color: status == 'active' ? Colors.green : Colors.red),
+              _buildDetailRow('تاريخ الانتهاء', _getFormattedEndDate(subscriber)),
+              _buildDetailRow('الأيام المتبقية', daysLeft.toString(), color: daysLeft <= 7 ? Colors.orange : Colors.green),
+              
+              const Divider(),
+              _buildDetailRow('الدين المستحق', '${debts.toStringAsFixed(2)} جنيه', color: debts > 0 ? Colors.red : Colors.green),
 
-              const SizedBox(height: 16),
-              Text(
-                'تاريخ المعاملات (${history.length})',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.indigo,
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (history.isEmpty)
-                const Center(child: Text('لا يوجد سجل معاملات')),
-              if (history.isNotEmpty)
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 150),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: history.length,
-                    itemBuilder: (context, index) {
-                      final transaction = history[history.length - 1 - index]; // عرض الأحدث أولاً
-                      final type = transaction['type'] ?? 'معاملة';
-                      final amount = (transaction['amount'] ?? 0.0).toStringAsFixed(0);
-                      final date = transaction['date'];
-                      
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Text(
-                          '• $type - $amount جنيه (${DateFormat('yy-MM-dd').format(DateTime.parse(date))})',
-                          style: const TextStyle(fontSize: 12, color: Colors.black54),
-                        ),
-                      );
+              if (debts > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8.0),
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context); // إغلاق شاشة التفاصيل أولاً
+                      onDebtPaid(); // استدعاء دالة دفع الدين
                     },
+                    icon: const Icon(Icons.payment),
+                    label: const Text('دفع الدين'),
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700, foregroundColor: Colors.white),
                   ),
                 ),
+              
+              const Divider(height: 24),
+
+              Text('تاريخ المعاملات (${history.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 8),
+
+              if (history.isEmpty)
+                const Text('لا توجد معاملات سابقة.'),
+
+              ...history.reversed.map((h) {
+                final date = DateTime.tryParse(h['date'] as String? ?? '') ?? DateTime.now();
+                return ListTile(
+                  dense: true,
+                  leading: Icon(
+                    h['type'] == 'تجديد' ? Icons.refresh : Icons.money_off_csred,
+                    color: h['type'] == 'تجديد' ? Colors.blue : Colors.red,
+                  ),
+                  title: Text(h['notes'] ?? h['type']),
+                  subtitle: Text(DateFormat('yyyy-MM-dd').format(date)),
+                  trailing: Text(
+                    '${(h['amount'] as num?)?.toStringAsFixed(2) ?? '0.00'} جنيه',
+                    style: TextStyle(
+                      color: h['type'] == 'تجديد' ? Colors.green : Colors.red,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                );
+              }).toList(),
             ],
           ),
         ),
         actions: [
-          // زر دفع الدين الجديد
-          if (debts > 0)
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(context); // إغلاق ديلوج التفاصيل
-                onDebtPaid(); // استدعاء الدالة في الـ State
-              },
-              icon: const Icon(Icons.attach_money),
-              label: Text('دفع دين (${debts.toStringAsFixed(2)} جنيه)'),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            ),
-            
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('إغلاق'),
