@@ -1,12 +1,13 @@
 // lib/screens/data_overview_screen.dart
 
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+// ملاحظة: تم استبدال 'package:supabase_flutter/supabase_flutter.dart' بـ Parse Server
+import 'package:parse_server_sdk/parse_server_sdk.dart'; 
 import 'package:provider/provider.dart'; // 🔑 إضافة Provider
 import 'dart:ui' as ui;
 import 'package:intl/intl.dart';
 
-// 🔑 استيراد مدير الحالة المالية
+// 🔑 استيراد مدير الحالة المالية (يجب أن يكون موجوداً في المسار المحدد)
 import '../state/financial_state_manager.dart'; 
 
 class DataOverviewScreen extends StatefulWidget {
@@ -17,8 +18,7 @@ class DataOverviewScreen extends StatefulWidget {
 }
 
 class _DataOverviewScreenState extends State<DataOverviewScreen> {
-  // ❌ حذف الخصائص المتعلقة بالحالة المالية (salesCount و totalSales)
-  // سنعتمد الآن على البيانات القادمة من المدير المالي
+  // المتغيرات المحلية (خاصة بعدد المشتركين والمنتجات)
   bool _isLoadingOther = true; // لتتبع تحميل بيانات المشتركين والمنتجات
   int subscribersCount = 0;
   int productsCount = 0;
@@ -26,6 +26,7 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
     
   ParseUser? _currentAdmin; 
 
+  // مُنسّق العملة
   final NumberFormat _currencyFormatter = NumberFormat.currency(
     locale: 'ar', 
     symbol: ' جنيه',
@@ -39,6 +40,7 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
   }
     
   Future<void> _initAndLoadOverview() async {
+    // التأكد من جلب المستخدم الحالي أولاً
     _currentAdmin = await ParseUser.currentUser();
     
     if (mounted) {
@@ -58,7 +60,7 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
     }
   }
 
-  // 🔑 تعديل منطق جلب الأعداد ليكون محليًا فقط (Subscribers, Products)
+  // 🔑 دالة لجلب عدد الكائنات في صنف معين وربطها بالـ Tenant Admin
   Future<int> _fetchCount(String className) async {
     // يجب أن تكون الدالة قادرة على التعامل مع _currentAdmin إذا كان لا يزال null
     if (_currentAdmin == null) return 0;
@@ -74,7 +76,7 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
     return 0;
   }
 
-  // 🔑 دالة جديدة لجمع منطق التحميل المحلي
+  // 🔑 دالة جديدة لجمع منطق التحميل المحلي (غير المالي)
   Future<void> _loadLocalCounts() async {
     if (_currentAdmin == null) return; 
 
@@ -84,11 +86,12 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
     });
 
     try {
-      // فقط جلب أعداد المنتجات والمشتركين
+      // جلب أعداد المنتجات والمشتركين
       subscribersCount = await _fetchCount('Subscribers'); 
       productsCount = await _fetchCount('Products');
         
     } catch (e) {
+      // إسناد الخطأ المحلي هنا، وخطأ المدير المالي يتم التعامل معه في Consumer
       error = e.toString();
     } finally {
       setState(() {
@@ -97,8 +100,7 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
     }
   }
   
-  // ❌ حذف دالة _loadOverview القديمة بالكامل.
-
+  // دالة بناء بطاقة ملخص البيانات
   Widget _card(String title, String value, IconData icon, Color color) {
     return Card(
       elevation: 4, 
@@ -146,13 +148,17 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
         // حالة التحميل الكلية = تحميل المحليات OR تحميل المالية
         final bool overallLoading = _isLoadingOther || financialState.isLoading;
 
+        // تحديد الخطأ الأهم للعرض
+        final String? displayError = error ?? financialState.error;
+
+
         return Directionality(
           textDirection: ui.TextDirection.rtl,
           child: Scaffold(
             appBar: AppBar(title: const Text('ملخص البيانات الشامل')),
             body: overallLoading
                 ? const Center(child: CircularProgressIndicator())
-                : error != null
+                : displayError != null
                     ? Center(
                         child: Padding(
                           padding: const EdgeInsets.all(20.0),
@@ -162,8 +168,8 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
                               const Icon(Icons.error_outline, color: Colors.red, size: 50),
                               const SizedBox(height: 10),
                               Text(
-                                // عرض خطأ محلي (للمشتركين أو المنتجات) أو خطأ المدير المالي (إذا كان موجوداً)
-                                'خطأ: ${error ?? 'حدث خطأ أثناء جلب البيانات المالية.'}',
+                                // عرض الخطأ الموحد
+                                'خطأ: ${displayError}',
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(color: Colors.red, fontSize: 16),
                               ),
@@ -192,11 +198,15 @@ class _DataOverviewScreenState extends State<DataOverviewScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              // البطاقات المحلية
                               _card('إجمالي المشتركين', '$subscribersCount', Icons.people, Colors.blue.shade700),
+                              const SizedBox(height: 10),
                               _card('إجمالي المنتجات', '$productsCount', Icons.inventory_2, Colors.indigo.shade700),
+                              const SizedBox(height: 10),
                               
                               // 🔑 استخدام البيانات الموحدة من FinancialStateManager
                               _card('عدد فواتير المبيعات', '${financialState.salesCount}', Icons.receipt_long, Colors.green.shade700),
+                              const SizedBox(height: 10),
                               _card('إجمالي المبيعات (موحد)', _currencyFormatter.format(financialState.totalSales), Icons.monetization_on, Colors.orange.shade700),
                               
                               const SizedBox(height: 20),
