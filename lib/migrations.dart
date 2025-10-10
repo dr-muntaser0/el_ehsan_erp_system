@@ -1,90 +1,113 @@
-import 'package:parse_server_sdk/parse_server_sdk.dart';
+// lib/utils/migrations.dart
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:ui' as ui;
 
+// 🔑 تهيئة Supabase Client
+final supabase = Supabase.instance.client;
+
 Future<void> runMigrations() async {
-  print("🚀 بدء عملية Migration...");
+  print("🚀 بدء عملية Data Seeding لـ Supabase...");
 
-  /// ======================
-  /// Employee
-  /// ======================
-  final employee = ParseObject("Employee")
-    ..set<String>("employee_id", "E001")
-    ..set<String>("name", "Test Employee")
-    ..set<String>("email", "test@example.com")
-    ..set<String>("phone", "123456789")
-    ..set<String>("password_hash", "hashed_password")
-    ..set<num>("salary", 1000)
-    ..set<List<dynamic>>("employee_debts", [])
-    ..set<String>("lastLogin", DateTime.now().toIso8601String());
-  await employee.save();
+  try {
+    /// ======================\n
+    /// Employee (استبدال ParseObject بـ Map و Insert)
+    /// ======================\n
+    final employeeData = {
+      "employee_id": "E001",
+      "name": "Test Employee",
+      "email": "test@example.com",
+      "phone": "123456789",
+      "password_hash": "hashed_password",
+      "salary": 1000,
+      "employee_debts": <dynamic>[],
+      "lastLogin": DateTime.now().toIso8601String(),
+    };
+    await supabase.from("Employee").insert(employeeData);
+    print("✅ تم إدراج سجل Employee بنجاح.");
 
-  /// ======================
-  /// Products
-  /// ======================
-  final product = ParseObject("Products")
-    ..set<String>("product_id", "P001")
-    ..set<String>("name", "Test Product")
-    ..set<String>("category", "Stationery")
-    ..set<num>("price", 10.5)
-    ..set<num>("stock", 50)
-    ..set<String>("unit", "pcs")
-    ..set<String>("last_updated", DateTime.now().toIso8601String());
-  await product.save();
+    /// ======================\n
+    /// Products
+    /// ======================\n
+    final productData = {
+      "product_id": "P001",
+      "name": "Test Product",
+      "category": "Stationery",
+      "price": 10.5,
+      "stock": 50,
+      "unit": "pcs",
+      "last_updated": DateTime.now().toIso8601String(),
+    };
+    await supabase.from("Products").insert(productData);
+    print("✅ تم إدراج سجل Products بنجاح.");
 
-  /// ======================
-  /// Subscribers
-  /// ======================
-  final subscriber = ParseObject("Subscribers")
-    ..set<String>("subscriber_id", "S001")
-    ..set<String>("name", "Test Subscriber")
-    ..set<String>("phone", "987654321")
-    ..set<String>("registration_date", DateTime.now().toIso8601String())
-    ..set<String>("last_updated", DateTime.now().toIso8601String())
-    ..set<String>("status", "active")
-    ..set<num>("debts", 0)
-    ..set<List<dynamic>>("history", []);
-  await subscriber.save();
+    /// ======================\n
+    /// Subscribers
+    /// ======================\n
+    final subscriberData = {
+      "subscriber_id": "S001",
+      "name": "Test Subscriber",
+      "subscription_plan": "Monthly",
+      "subscription_date": DateTime.now().toIso8601String(),
+      "last_updated": DateTime.now().toIso8601String(),
+      "status": "active",
+      "debts": 0,
+      "history": <dynamic>[],
+    };
+    await supabase.from("Subscribers").insert(subscriberData);
+    print("✅ تم إدراج سجل Subscribers بنجاح.");
 
-  /// ======================
-  /// Financials
-  /// ======================
-  final financials = ParseObject("Financials")
-    ..set<num>("totalRevenue", 0)
-    ..set<num>("totalExpenses", 0)
-    ..set<num>("profitLoss", 0);
-  await financials.save();
 
-  /// ======================
-  /// Report
-  /// ======================
-  final report = ParseObject("Report")
-    ..set<String>("report_id", "R001")
-    ..set<String>("date", DateTime.now().toIso8601String())
-    ..set<List<dynamic>>("sales", [])
-    ..set<List<dynamic>>("expenses", []);
-  await report.save();
+    /// ======================\n
+    /// Financials
+    /// ======================\n
+    final financialsData = {
+      "totalRevenue": 0,
+      "totalExpenses": 0,
+      "profitLoss": 0,
+    };
+    await supabase.from("Financials").insert(financialsData);
+    print("✅ تم إدراج سجل Financials بنجاح.");
 
-  /// ======================
-  /// Role
-  /// ======================
-  final role = ParseObject("Role")
-    ..set<String>("roleId", "ADMIN")
-    ..set<String>("name", "Administrator")
-    ..set<List<dynamic>>("permissions", ["ALL"]);
-  await role.save();
+    /// ======================\n
+    /// Report
+    /// ======================\n
+    final reportData = {
+      "report_id": "R001",
+      "date": DateTime.now().toIso8601String(),
+      "sales": <dynamic>[],
+      "expenses": <dynamic>[],
+    };
+    await supabase.from("Report").insert(reportData);
+    print("✅ تم إدراج سجل Report بنجاح.");
 
-  /// ======================
-  /// Settings
-  /// ======================
-  final settings = ParseObject("Settings")
-    ..set<String>("appName", "Library Manager")
-    ..set<String>("currency", "SDG")
-    ..set<num>("taxRate", 0.15)
-    ..set<bool>("discountsEnabled", true)
-    ..set<Map<String, dynamic>>("subscriptionPrices", {"monthly": 100, "yearly": 1000});
-  await settings.save();
+    /// ======================\n
+    /// Role
+    /// ======================\n
+    final roleData = {
+      "roleId": "ADMIN",
+      "name": "Administrator",
+      "permissions": ["ALL"],
+    };
+    await supabase.from("Role").insert(roleData);
+    print("✅ تم إدراج سجل Role بنجاح.");
 
-  print("✅ Migration اكتملت بنجاح!");
+    /// ======================\n
+    /// Settings
+    /// ======================\n
+    final settingsData = {
+      "appName": "Library Manager",
+      "currency": "SDG",
+      "taxRate": 15,
+      "minStockAlert": 10,
+    };
+    await supabase.from("Settings").insert(settingsData);
+    print("✅ تم إدراج سجل Settings بنجاح.");
+
+    print("✅ اكتمال عملية Data Seeding لـ Supabase بنجاح.");
+
+  } catch (e) {
+    print("❌ فشل عملية Data Seeding لـ Supabase: $e");
+    // يمكن هنا إضافة معالجة للـ Rollback إذا كانت هناك حاجة لها
+    rethrow;
+  }
 }
-
-
