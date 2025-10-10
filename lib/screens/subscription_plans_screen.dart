@@ -5,7 +5,10 @@ import 'dart:ui' as ui;
 class SubscriptionPlansScreen extends StatelessWidget {
   const SubscriptionPlansScreen({super.key});
 
-<<<<<<< HEAD
+  // ******************************************************
+  // الدوال المساعدة (من HEAD)
+  // ******************************************************
+
   void _showContactDialog(BuildContext context, String planName) {
     showDialog(
       context: context,
@@ -134,167 +137,37 @@ class SubscriptionPlansScreen extends StatelessWidget {
     );
   }
 
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: ui.TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('خطط الاشتراك'),
-          backgroundColor: Colors.teal,
-          foregroundColor: Colors.white,
-<<<<<<< HEAD
+  void _showHelpDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('كيفية الاشتراك'),
+          content: const Text(
+            '1. اختر الخطة المناسبة لاحتياجاتك\n'
+            '2. اضغط على "اختيار الخطة"\n'
+            '3. تواصل مع مدير النظام\n'
+            '4. احصل على كود التفعيل\n'
+            '5. استخدم الكود في إنشاء حساب جديد\n\n'
+            'لأي استفسارات، لا تتردد في التواصل معنا.',
+          ),
           actions: [
-            IconButton(
-              icon: const Icon(Icons.help_outline),
-              onPressed: () => _showHelpDialog(context),
-              tooltip: 'المساعدة',
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('حسناً'),
             ),
           ],
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-        ),
-        body: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'اختر الخطة المناسبة لك',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              ),
-<<<<<<< HEAD
-              const SizedBox(height: 8),
-              const Text(
-                'اختر من بين خططنا المميزة التي تناسب احتياجات عملك',
-                style: TextStyle(fontSize: 16, color: Colors.grey),
-              ),
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-              const SizedBox(height: 20),
-              Expanded(
-                child: ListView(
-                  children: [
-                    _buildPlanCard(
-<<<<<<< HEAD
-                      context,
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-                      'الاشتراك الأساسي',
-                      '199 جنيه/شهر',
-                      [
-                        'إدارة المشاريع الأساسية',
-                        'تقارير المبيعات',
-                        'دعم فني عبر البريد الإلكتروني',
-                        'تحديثات شهرية',
-<<<<<<< HEAD
-                        'حتى 50 مشترك',
-                        '3 مستخدمين كحد أقصى',
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-                      ],
-                      Colors.blue,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildPlanCard(
-<<<<<<< HEAD
-                      context,
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-                      'الاشتراك المتقدم',
-                      '399 جنيه/شهر',
-                      [
-                        'جميع مميزات الأساسي',
-                        'تقارير متقدمة وتحليلات',
-                        'دعم فني هاتفي',
-                        'تحديثات أسبوعية',
-                        'نسخ احتياطي تلقائي',
-<<<<<<< HEAD
-                        'حتى 500 مشترك',
-                        '10 مستخدمين كحد أقصى',
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-                      ],
-                      Colors.green,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildPlanCard(
-<<<<<<< HEAD
-                      context,
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-                      'الاشتراك المميز',
-                      '699 جنيه/شهر',
-                      [
-                        'جميع مميزات المتقدم',
-                        'تقارير مخصصة',
-                        'دعم فني مخصص 24/7',
-                        'تحديثات فورية',
-                        'تدريب للموظفين',
-                        'تكامل مع أنظمة أخرى',
-<<<<<<< HEAD
-                        'مشتركين غير محدودين',
-                        'مستخدمين غير محدودين',
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-                      ],
-                      Colors.orange,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-<<<<<<< HEAD
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.grey[50],
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.grey[300]!),
-                ),
-                child: Column(
-                  children: [
-                    const Icon(Icons.support_agent, size: 48, color: Colors.teal),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'للاستفسار أو الشراء، يرجى التواصل مع مدير النظام',
-                      style: TextStyle(fontSize: 16, color: Colors.grey),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 12),
-                    ElevatedButton.icon(
-                      onPressed: () => _showContactDialog(context, 'جميع الخطط'),
-                      icon: const Icon(Icons.phone),
-                      label: const Text('اتصل بنا الآن'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.teal,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-=======
-              const Text(
-                'للاستفسار أو الشراء، يرجى التواصل مع مدير النظام',
-                style: TextStyle(fontSize: 16, color: Colors.grey),
-                textAlign: TextAlign.center,
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-              ),
-            ],
-          ),
         ),
       ),
     );
   }
 
-<<<<<<< HEAD
+  // ******************************************************
+  // واجهة بطاقة الخطة (من HEAD - مع إضافة `BuildContext`)
+  // ******************************************************
+
   Widget _buildPlanCard(BuildContext context, String title, String price, List<String> features, Color color) {
-=======
-  Widget _buildPlanCard(String title, String price, List<String> features, Color color) {
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
     return Card(
       elevation: 4,
       child: Container(
@@ -327,11 +200,8 @@ class SubscriptionPlansScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-<<<<<<< HEAD
+            // عرض أول 3 ميزات فقط (من HEAD)
             ...features.take(3).map((feature) => Padding(
-=======
-            ...features.map((feature) => Padding(
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
               padding: const EdgeInsets.symmetric(vertical: 4.0),
               child: Row(
                 children: [
@@ -341,7 +211,7 @@ class SubscriptionPlansScreen extends StatelessWidget {
                 ],
               ),
             )),
-<<<<<<< HEAD
+            // زر عرض التفاصيل الإضافية (من HEAD)
             if (features.length > 3) ...[
               const SizedBox(height: 8),
               TextButton(
@@ -353,6 +223,7 @@ class SubscriptionPlansScreen extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
+            // أزرار تفاصيل أكثر واختيار الخطة (من HEAD)
             Row(
               children: [
                 Expanded(
@@ -380,38 +251,131 @@ class SubscriptionPlansScreen extends StatelessWidget {
     );
   }
 
-  void _showHelpDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => Directionality(
-        textDirection: ui.TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('كيفية الاشتراك'),
-          content: const Text(
-            '1. اختر الخطة المناسبة لاحتياجاتك\n'
-            '2. اضغط على "اختيار الخطة"\n'
-            '3. تواصل مع مدير النظام\n'
-            '4. احصل على كود التفعيل\n'
-            '5. استخدم الكود في إنشاء حساب جديد\n\n'
-            'لأي استفسارات، لا تتردد في التواصل معنا.',
-          ),
+  // ******************************************************
+  // دالة build الرئيسية
+  // ******************************************************
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: ui.TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('خطط الاشتراك'),
+          backgroundColor: Colors.teal,
+          foregroundColor: Colors.white,
+          // زر المساعدة (من HEAD)
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('حسناً'),
-=======
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () {},
-              style: ElevatedButton.styleFrom(
-                backgroundColor: color,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(double.infinity, 50),
-              ),
-              child: const Text('اختيار الخطة'),
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
+            IconButton(
+              icon: const Icon(Icons.help_outline),
+              onPressed: () => _showHelpDialog(context),
+              tooltip: 'المساعدة',
             ),
           ],
+        ),
+        body: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'اختر الخطة المناسبة لك',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+              ),
+              // وصف إضافي (من HEAD)
+              const SizedBox(height: 8),
+              const Text(
+                'اختر من بين خططنا المميزة التي تناسب احتياجات عملك',
+                style: TextStyle(fontSize: 16, color: Colors.grey),
+              ),
+              const SizedBox(height: 20),
+              Expanded(
+                child: ListView(
+                  children: [
+                    _buildPlanCard(
+                      context,
+                      'الاشتراك الأساسي',
+                      '199 جنيه/شهر',
+                      [
+                        'إدارة المشاريع الأساسية',
+                        'تقارير المبيعات',
+                        'دعم فني عبر البريد الإلكتروني',
+                        'تحديثات شهرية',
+                        'حتى 50 مشترك',
+                        '3 مستخدمين كحد أقصى',
+                      ],
+                      Colors.blue,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildPlanCard(
+                      context,
+                      'الاشتراك المتقدم',
+                      '399 جنيه/شهر',
+                      [
+                        'جميع مميزات الأساسي',
+                        'تقارير متقدمة وتحليلات',
+                        'دعم فني هاتفي',
+                        'تحديثات أسبوعية',
+                        'نسخ احتياطي تلقائي',
+                        'حتى 500 مشترك',
+                        '10 مستخدمين كحد أقصى',
+                      ],
+                      Colors.green,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildPlanCard(
+                      context,
+                      'الاشتراك المميز',
+                      '699 جنيه/شهر',
+                      [
+                        'جميع مميزات المتقدم',
+                        'تقارير مخصصة',
+                        'دعم فني مخصص 24/7',
+                        'تحديثات فورية',
+                        'تدريب للموظفين',
+                        'تكامل مع أنظمة أخرى',
+                        'مشتركين غير محدودين',
+                        'مستخدمين غير محدودين',
+                      ],
+                      Colors.orange,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              // قسم التواصل مع مدير النظام (من HEAD بتنسيق أفضل)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.grey[50],
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey[300]!),
+                ),
+                child: Column(
+                  children: [
+                    const Icon(Icons.support_agent, size: 48, color: Colors.teal),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'للاستفسار أو الشراء، يرجى التواصل مع مدير النظام',
+                      style: TextStyle(fontSize: 16, color: Colors.grey),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: () => _showContactDialog(context, 'جميع الخطط'),
+                      icon: const Icon(Icons.phone),
+                      label: const Text('اتصل بنا الآن'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.teal,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
