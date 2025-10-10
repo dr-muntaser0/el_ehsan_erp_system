@@ -1,4 +1,3 @@
-// lib/screens/signup_screen.dart
 import 'package:flutter/material.dart';
 import 'package:parse_server_sdk/parse_server_sdk.dart';
 import 'dart:ui' as ui;
@@ -30,6 +29,7 @@ class _SignupScreenState extends State<SignupScreen> {
   int _currentStep = 0;
   String _codeVerificationMessage = '';
   bool _isCodeValid = false;
+  ParseObject? _validCodeObject; // لتخزين كائن الكود الصالح
 
   // متغيرات لنموذج شراء الكود
   bool _showPurchaseForm = false;
@@ -131,6 +131,7 @@ class _SignupScreenState extends State<SignupScreen> {
       setState(() {
         _codeVerificationMessage = 'كود التفعيل يجب أن يكون 8 أحرف على الأقل';
         _isCodeValid = false;
+        _validCodeObject = null;
       });
       return;
     }
@@ -139,12 +140,14 @@ class _SignupScreenState extends State<SignupScreen> {
       _verifyingCode = true;
       _codeVerificationMessage = 'جاري التحقق من كود التفعيل...';
       _isCodeValid = false;
+      _validCodeObject = null;
     });
 
     try {
       final activationCode = _activationCodeController.text.trim();
 
       // الاستعلام عن كود التفعيل في السيرفر
+      // ⚠️ تأكد من وجود كلاس (ActivationCodes) على سيرفر Parse
       final codeQuery = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))
         ..whereEqualTo('code', activationCode)
         ..whereEqualTo('isUsed', false)
@@ -163,6 +166,7 @@ class _SignupScreenState extends State<SignupScreen> {
           setState(() {
             _codeVerificationMessage = 'كود التفعيل منتهي الصلاحية';
             _isCodeValid = false;
+            _validCodeObject = null;
           });
           return;
         }
@@ -171,6 +175,7 @@ class _SignupScreenState extends State<SignupScreen> {
         setState(() {
           _codeVerificationMessage = '✅ كود التفعيل صالح ومطابق للخطة المختارة';
           _isCodeValid = true;
+          _validCodeObject = codeObj; // حفظ الكائن للاستخدام لاحقاً في التسجيل
         });
 
         _showSuccessMessage('تم التحقق من كود التفعيل بنجاح');
@@ -179,12 +184,14 @@ class _SignupScreenState extends State<SignupScreen> {
           _codeVerificationMessage =
               '❌ كود التفعيل غير صحيح أو مستخدم بالفعل أو لا يتطابق مع الخطة';
           _isCodeValid = false;
+          _validCodeObject = null;
         });
       }
     } catch (e) {
       setState(() {
         _codeVerificationMessage = '❌ خطأ في التحقق من الكود: $e';
         _isCodeValid = false;
+        _validCodeObject = null;
       });
     } finally {
       setState(() {
@@ -206,6 +213,7 @@ class _SignupScreenState extends State<SignupScreen> {
     setState(() => _isSubmittingPurchase = true);
 
     try {
+      // ⚠️ تأكد من وجود كلاس (PurchaseRequests) على سيرفر Parse
       final purchaseRequest = ParseObject('PurchaseRequests')
         ..set('customerName', _purchaseNameController.text.trim())
         ..set('customerEmail', _purchaseEmailController.text.trim())
@@ -222,7 +230,8 @@ class _SignupScreenState extends State<SignupScreen> {
       final response = await purchaseRequest.save();
 
       if (response.success) {
-        _showSuccessMessage('تم إرسال طلب الشراء بنجاح! سنتواصل معك خلال 24 ساعة.');
+        _showSuccessMessage(
+            'تم إرسال طلب الشراء بنجاح! سنتواصل معك خلال 24 ساعة.');
         setState(() {
           _showPurchaseForm = false;
           // تنظيف الحقول
@@ -396,7 +405,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
   // 🔑 دالة التسجيل والتحقق من كود التفعيل
   Future<void> _validateAndSignup() async {
-    if (!_isCodeValid) {
+    if (!_isCodeValid || _validCodeObject == null) {
       _showErrorMessage('يرجى التحقق من كود التفعيل أولاً');
       return;
     }
@@ -406,7 +415,8 @@ class _SignupScreenState extends State<SignupScreen> {
     try {
       final activationCode = _activationCodeController.text.trim();
 
-      // إعادة التحقق من الكود قبل التسجيل
+      // **إعادة التحقق النهائية من الكود (احتياط أمني)**
+      // يمكن استخدام الكائن المحفوظ مباشرة ولكن إعادة التحقق تضمن عدم استخدامه في لحظة الإرسال
       final codeQuery = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))
         ..whereEqualTo('code', activationCode)
         ..whereEqualTo('isUsed', false)
@@ -425,24 +435,26 @@ class _SignupScreenState extends State<SignupScreen> {
           throw Exception('كود التفعيل منتهي الصلاحية');
         }
 
-        // بيانات المستخدم والشركة
+        // 1. بيانات المستخدم والشركة
         final username = _usernameController.text.trim();
         final password = _passwordController.text.trim();
         final email = _emailController.text.trim();
         final companyName = _companyNameController.text.trim();
+        final planDetails = plans[_selectedPlan]!;
 
-        // إنشاء المستخدم
+        // 2. إنشاء المستخدم
         final newUser = ParseUser(username, password, email);
         final userResponse = await newUser.signUp();
 
         if (userResponse.success) {
           final createdUser = userResponse.result as ParseUser;
-          final planDetails = plans[_selectedPlan]!;
 
+          // حساب تاريخ انتهاء الاشتراك
           final subscriptionEndsAt = DateTime.now().add(
               Duration(days: planDetails['durationDays'] as int));
 
-          // إنشاء الشركة
+          // 3. إنشاء الشركة (TenantCompany)
+          // ⚠️ تأكد من وجود كلاس (TenantCompany) على سيرفر Parse
           final company = ParseObject('TenantCompany')
             ..set('tenantName', companyName)
             ..set('companyAdmin', createdUser.toPointer())
@@ -453,29 +465,31 @@ class _SignupScreenState extends State<SignupScreen> {
             ..set('maxSubscribers', planDetails['maxSubscribers'])
             ..set('maxProducts', planDetails['maxProducts'])
             ..set('storageLimit', planDetails['storage'])
-            ..set('activationCodeObject', codeObj.toPointer());
+            // ربط الشركة بكائن كود التفعيل الذي تم استخدامه
+            ..set('activationCodeObject', codeObj.toPointer()); 
 
           final companyResponse = await company.save();
 
           if (companyResponse.success) {
             final savedCompany = companyResponse.result as ParseObject;
 
-            // تحديث بيانات المستخدم
+            // 4. تحديث بيانات المستخدم بربطه بالشركة والدور
             createdUser
               ..set('tenantCompany', savedCompany.toPointer())
-              ..set('role', 'admin')
+              ..set('role', 'admin') // تعيين أول مستخدم كمسؤول
               ..set('plan', _selectedPlan);
             await createdUser.save();
 
-            // تحديث كود التفعيل ليكون مستخدم
+            // 5. تحديث كود التفعيل ليكون مستخدم
             codeObj
               ..set('isUsed', true)
-              ..set('usedBy', savedCompany.toPointer())
+              ..set('usedBy', savedCompany.toPointer()) // ربط الكود بالشركة
               ..set('usedAt', DateTime.now());
             await codeObj.save();
 
             if (mounted) {
               _showSuccessMessage('تم إنشاء الحساب والشركة بنجاح!');
+              // الانتقال إلى لوحة التحكم
               Navigator.pushAndRemoveUntil(
                 context,
                 MaterialPageRoute(builder: (_) => const AdminDashboard()),
@@ -483,8 +497,8 @@ class _SignupScreenState extends State<SignupScreen> {
               );
             }
           } else {
-            // حذف المستخدم إذا فشل إنشاء الشركة
-            await createdUser.delete();
+            // حذف المستخدم إذا فشل إنشاء الشركة لمنع الحسابات المعلقة
+            await createdUser.delete(); 
             throw Exception(
                 'فشل في إنشاء الشركة: ${companyResponse.error?.message}');
           }
@@ -494,7 +508,7 @@ class _SignupScreenState extends State<SignupScreen> {
         }
       } else {
         throw Exception(
-            'كود التفعيل غير صحيح، مستخدم بالفعل، أو لا يتطابق مع الخطة المختارة.');
+            'كود التفعيل غير صالح، مستخدم بالفعل، أو لا يتطابق مع الخطة المختارة. يرجى التحقق مرة أخرى.');
       }
     } catch (e) {
       _showErrorMessage(e.toString().replaceAll('Exception: ', ''));
@@ -511,6 +525,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // تحديد اتجاه النص RTL لكافة الـ Widgets
     return Directionality(
       textDirection: ui.TextDirection.rtl,
       child: Scaffold(
@@ -519,6 +534,18 @@ class _SignupScreenState extends State<SignupScreen> {
           centerTitle: true,
           backgroundColor: Colors.indigo,
           foregroundColor: Colors.white,
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pushReplacement(context,
+                    MaterialPageRoute(builder: (_) => const LoginScreen()));
+              },
+              child: const Text(
+                'تسجيل الدخول',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          ],
         ),
         body: Stack(
           children: [
@@ -774,6 +801,7 @@ class _SignupScreenState extends State<SignupScreen> {
                       _selectedPlan = value!;
                       _isCodeValid = false; // إعادة ضبط حالة الكود عند تغيير الخطة
                       _codeVerificationMessage = '';
+                      _validCodeObject = null;
                     });
                   },
                 ),
@@ -782,6 +810,7 @@ class _SignupScreenState extends State<SignupScreen> {
                     _selectedPlan = planKey;
                     _isCodeValid = false;
                     _codeVerificationMessage = '';
+                    _validCodeObject = null;
                   });
                 },
               ),
@@ -806,6 +835,7 @@ class _SignupScreenState extends State<SignupScreen> {
                     setState(() {
                       _isCodeValid = false; // إعادة ضبط التحقق عند الكتابة
                       _codeVerificationMessage = '';
+                      _validCodeObject = null;
                     });
                   },
                 ),
