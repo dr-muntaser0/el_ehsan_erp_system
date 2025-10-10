@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:parse_server_sdk/parse_server_sdk.dart';
-<<<<<<< HEAD
+// 🚫 تم استبدال Parse Server SDK
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fl_chart/fl_chart.dart';
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
 import 'dart:ui' as ui;
 import 'dart:math';
 
 import 'login_screen.dart';
-import 'clients_screen.dart';
+import 'clients_screen.dart'; // نفترض أن هذه الشاشة تستخدم Supabase أيضاً
 
 class SuperAdminDashboard extends StatefulWidget {
   const SuperAdminDashboard({super.key});
@@ -18,45 +16,41 @@ class SuperAdminDashboard extends StatefulWidget {
   State<SuperAdminDashboard> createState() => _SuperAdminDashboardState();
 }
 
-<<<<<<< HEAD
+// ✅ تم دمج التغييرات الأحدث مع SingleTickerProviderStateMixin
 class _SuperAdminDashboardState extends State<SuperAdminDashboard> with SingleTickerProviderStateMixin {
-  Map<String, dynamic> _dashboardStats = {}; // تغيير إلى dynamic بدلاً من int
+  // 🔑 متغير Supabase Client
+  final SupabaseClient supabase = Supabase.instance.client;
+
+  // 🔄 تغيير أنواع المتغيرات لتناسب بيانات Supabase (List<dynamic> بدلاً من List<ParseObject>)
+  Map<String, dynamic> _dashboardStats = {};
   bool _isLoading = true;
   Map<String, dynamic> _appSettings = {};
   late TabController _tabController;
   
-  List<ParseObject> _pendingRequests = [];
-  List<ParseObject> _supportMessages = [];
-  List<ParseObject> _recentActivities = [];
-  List<ParseObject> _allCodes = [];
-  List<ParseObject> _companies = [];
-  List<ParseObject> _purchaseRequests = [];
-  List<ParseObject> _employees = []; // إضافة قائمة للموظفين
+  List<dynamic> _pendingRequests = [];
+  List<dynamic> _supportMessages = [];
+  List<dynamic> _recentActivities = [];
+  List<dynamic> _allCodes = [];
+  List<dynamic> _companies = [];
+  List<dynamic> _purchaseRequests = [];
+  List<dynamic> _employees = []; 
   
   final TextEditingController _appNameController = TextEditingController();
   final TextEditingController _supportEmailController = TextEditingController();
   final TextEditingController _supportPhoneController = TextEditingController();
-=======
-class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
-  Map<String, int> _dashboardStats = {};
-  bool _isLoading = true;
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
 
+  // ✅ تم اعتماد خطط "HEAD" التي تتضمن الـ duration
   final Map<String, Map<String, dynamic>> plans = {
     'starter': {
       'nameAr': 'المبتدئ',
       'price': 99.0,
-<<<<<<< HEAD
       'duration': 30,
-=======
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
       'maxUsers': 3,
       'maxSubscribers': 50,
       'maxProducts': 100,
       'storage': '2GB',
       'color': Colors.blue,
     },
-<<<<<<< HEAD
     'premium': {
       'nameAr': 'الممتاز',
       'price': 199.0,
@@ -75,24 +69,6 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
       'maxSubscribers': 10000,
       'maxProducts': 10000,
       'storage': 'Unlimited',
-=======
-    'professional': {
-      'nameAr': 'الاحترافي',
-      'price': 249.0,
-      'maxUsers': 10,
-      'maxSubscribers': 200,
-      'maxProducts': 500,
-      'storage': '10GB',
-      'color': Colors.purple,
-    },
-    'enterprise': {
-      'nameAr': 'المؤسسات',
-      'price': 599.0,
-      'maxUsers': -1,
-      'maxSubscribers': -1,
-      'maxProducts': -1,
-      'storage': '100GB',
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
       'color': Colors.amber,
     },
   };
@@ -100,237 +76,219 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
   @override
   void initState() {
     super.initState();
-<<<<<<< HEAD
     _tabController = TabController(length: 7, vsync: this);
     _loadAllData();
   }
 
   Future<void> _loadAllData() async {
     setState(() => _isLoading = true);
+    // ⚠️ يجب التأكد من تهيئة Supabase قبل هذا الاستدعاء في main.dart
+    if (supabase == null) {
+      debugPrint('❌ خطأ: Supabase client غير مهيأ.');
+      setState(() => _isLoading = false);
+      return;
+    }
+    
     await Future.wait([
-      _loadDashboardStats(),
+      _loadEmployees(),
+      _loadAllCodes(), // يعتمد عليه _loadDashboardStats
       _loadAppSettings(),
       _loadPendingRequests(),
       _loadSupportMessages(),
       _loadRecentActivities(),
-      _loadAllCodes(),
       _loadCompanies(),
       _loadPurchaseRequests(),
-      _loadEmployees(), // تحميل الموظفين
     ]);
+
+    // يجب استدعاء _loadDashboardStats بعد _loadAllCodes و _loadEmployees
+    await _loadDashboardStats(); 
+    
     setState(() => _isLoading = false);
   }
 
-  // ✅ إصلاح خطأ تحميل الموظفين
+  // 🔄 تحويل: تحميل الموظفين (Users) مع فلترة ودعم العلاقات
   Future<void> _loadEmployees() async {
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('_User'))
-        ..whereEqualTo('role', 'employee')
-        ..includeObject(['tenantCompany']);
+      // 🔄 استعلام Supabase: تحديد، فلترة (role = 'employee') وجلب العلاقة (join)
+      final response = await supabase
+          .from('_users') // نفترض أن جدول المستخدمين هو '_users'
+          .select('*, tenantCompany:tenant_company_id(*)') // جلب بيانات الشركة المرتبطة
+          .eq('role', 'employee');
 
-      final response = await query.query();
-      if (response.success) {
-        if (response.results != null) {
-          setState(() {
-            _employees = response.results! as List<ParseObject>;
-          });
-        } else {
-          debugPrint('✅ لا توجد نتائج للموظفين - هذه حالة طبيعية إذا لم يتم إضافة موظفين بعد');
-          setState(() {
-            _employees = [];
-          });
-        }
-      } else {
-        debugPrint('❌ فشل في تحميل الموظفين: ${response.error}');
-      }
+      setState(() {
+        _employees = response as List<dynamic>;
+      });
+      
     } catch (e) {
-      debugPrint('❌ خطأ في تحميل الموظفين: $e');
+      debugPrint('❌ خطأ في تحميل الموظفين (Supabase): $e');
       setState(() {
         _employees = [];
       });
     }
   }
 
+  // 🔄 تحويل: تحميل الإحصائيات (الاعتماد على وظائف Count)
   Future<void> _loadDashboardStats() async {
-=======
-    _loadDashboardStats();
-  }
-
-  Future<void> _loadDashboardStats() async {
-    setState(() => _isLoading = true);
-
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
     try {
-      final clientsQuery = QueryBuilder<ParseObject>(ParseObject('TenantCompany'))..count();
-      final clientsResponse = await clientsQuery.query();
+      // 🔄 Supabase Count (بدلاً من QueryBuilder.count)
+      final totalClients = await supabase.from('tenant_companies').count();
+      final activeClients = await supabase.from('tenant_companies').select().eq('is_active', true).count();
+      final totalCodes = await supabase.from('activation_codes').count();
+      final usedCodes = await supabase.from('activation_codes').select().eq('is_used', true).count();
+      final expiringSoon = await supabase
+          .from('tenant_companies')
+          .select()
+          .lt('subscription_expires_at', DateTime.now().add(const Duration(days: 7)).toIso8601String())
+          .gt('subscription_expires_at', DateTime.now().toIso8601String())
+          .count();
+      final pendingPurchases = await supabase.from('purchase_requests').select().eq('status', 'pending').count();
 
-      final activeClientsQuery = QueryBuilder<ParseObject>(ParseObject('TenantCompany'))
-        ..whereEqualTo('isActive', true)
-        ..count();
-      final activeClientsResponse = await activeClientsQuery.query();
-
-      final codesQuery = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))..count();
-      final codesResponse = await codesQuery.query();
-
-      final usedCodesQuery = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))
-        ..whereEqualTo('isUsed', true)
-        ..count();
-      final usedCodesResponse = await usedCodesQuery.query();
-
-<<<<<<< HEAD
-      final expiringSoonQuery = QueryBuilder<ParseObject>(ParseObject('TenantCompany'))
-        ..whereLessThan('subscriptionExpiresAt', DateTime.now().add(const Duration(days: 7)))
-        ..whereGreaterThan('subscriptionExpiresAt', DateTime.now());
-      final expiringSoonResponse = await expiringSoonQuery.query();
-
-      final pendingPurchasesQuery = QueryBuilder<ParseObject>(ParseObject('PurchaseRequests'))
-        ..whereEqualTo('status', 'pending')
-        ..count();
-      final pendingPurchasesResponse = await pendingPurchasesQuery.query();
-
-      // ✅ إصلاح خطأ ال revenue - تحويل إلى int
       final totalRevenue = _calculateTotalRevenue().toInt();
 
       setState(() {
         _dashboardStats = {
-          'totalClients': clientsResponse.count ?? 0,
-          'activeClients': activeClientsResponse.count ?? 0,
-          'totalCodes': codesResponse.count ?? 0,
-          'usedCodes': usedCodesResponse.count ?? 0,
-          'availableCodes': (codesResponse.count ?? 0) - (usedCodesResponse.count ?? 0),
-          'expiringSoon': expiringSoonResponse.count ?? 0,
-          'pendingPurchases': pendingPurchasesResponse.count ?? 0,
-          'revenue': totalRevenue, // ✅ الآن int وليس double
+          'totalClients': totalClients,
+          'activeClients': activeClients,
+          'totalCodes': totalCodes,
+          'usedCodes': usedCodes,
+          'availableCodes': totalCodes - usedCodes,
+          'expiringSoon': expiringSoon,
+          'pendingPurchases': pendingPurchases,
+          'revenue': totalRevenue,
           'totalEmployees': _employees.length,
         };
       });
     } catch (e) {
-      debugPrint('❌ خطأ في تحميل الإحصائيات: $e');
+      debugPrint('❌ خطأ في تحميل الإحصائيات (Supabase): $e');
     }
   }
 
+  // ✅ تم الإبقاء على منطق حساب الإيرادات (يعتمد على _allCodes)
   double _calculateTotalRevenue() {
     double revenue = 0;
-    for (final code in _allCodes.where((code) => code.get<bool>('isUsed') == true)) {
-      final plan = code.get<String>('plan') ?? 'starter';
+    for (final code in _allCodes.where((code) => code['is_used'] == true)) {
+      final plan = code['plan'] ?? 'starter';
       revenue += plans[plan]?['price'] ?? 0;
     }
     return revenue;
   }
 
+  // 🔄 تحويل: تحميل جميع الأكواد (مع العلاقات)
   Future<void> _loadAllCodes() async {
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))
-        ..orderByDescending('createdAt')
-        ..includeObject(['usedBy', 'tenantCompany']);
+      // 🔄 Supabase: جلب الأكواد مع جلب بيانات المستخدم والشركة المرتبطة (join)
+      final response = await supabase
+          .from('activation_codes')
+          .select('*, usedBy:_user_id(*), tenantCompany:tenant_company_id(*)')
+          .order('created_at', ascending: false);
       
-      final response = await query.query();
-      if (response.success && response.results != null) {
-        setState(() {
-          _allCodes = response.results! as List<ParseObject>;
-        });
-      }
+      setState(() {
+        _allCodes = response as List<dynamic>;
+      });
     } catch (e) {
-      debugPrint('❌ خطأ في تحميل الأكواد: $e');
+      debugPrint('❌ خطأ في تحميل الأكواد (Supabase): $e');
     }
   }
 
+  // 🔄 تحويل: تحميل الشركات (مع العلاقات)
   Future<void> _loadCompanies() async {
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('TenantCompany'))
-        ..orderByDescending('createdAt')
-        ..includeObject(['activationCodeObject', 'companyAdmin']);
-      
-      final response = await query.query();
-      if (response.success && response.results != null) {
-        setState(() {
-          _companies = response.results! as List<ParseObject>;
-        });
-      }
+      // 🔄 Supabase: جلب الشركات مع جلب بيانات كود التفعيل والمسؤول المرتبط
+      final response = await supabase
+          .from('tenant_companies')
+          .select('*, activationCodeObject:activation_code_id(*), companyAdmin:company_admin_id(*)')
+          .order('created_at', ascending: false);
+
+      setState(() {
+        _companies = response as List<dynamic>;
+      });
     } catch (e) {
-      debugPrint('❌ خطأ في تحميل الشركات: $e');
+      debugPrint('❌ خطأ في تحميل الشركات (Supabase): $e');
     }
   }
 
+  // 🔄 تحويل: تحميل طلبات الشراء
   Future<void> _loadPurchaseRequests() async {
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('PurchaseRequests'))
-        ..orderByDescending('createdAt');
+      final response = await supabase
+          .from('purchase_requests')
+          .select()
+          .order('created_at', ascending: false);
 
-      final response = await query.query();
-      if (response.success && response.results != null) {
-        setState(() {
-          _purchaseRequests = response.results! as List<ParseObject>;
-        });
-      }
+      setState(() {
+        _purchaseRequests = response as List<dynamic>;
+      });
     } catch (e) {
-      debugPrint('❌ خطأ في تحميل طلبات الشراء: $e');
+      debugPrint('❌ خطأ في تحميل طلبات الشراء (Supabase): $e');
     }
   }
 
+  // 🔄 تحويل: تحميل الطلبات المعلقة
   Future<void> _loadPendingRequests() async {
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('CodeRequests'))
-        ..whereEqualTo('status', 'pending')
-        ..orderByDescending('createdAt')
-        ..includeObject(['user', 'tenant']);
+      // 🔄 Supabase: فلترة حسب الحالة وجلب العلاقات
+      final response = await supabase
+          .from('code_requests')
+          .select('*, user:user_id(*), tenant:tenant_company_id(*)')
+          .eq('status', 'pending')
+          .order('created_at', ascending: false);
       
-      final response = await query.query();
-      if (response.success && response.results != null) {
-        setState(() {
-          _pendingRequests = response.results! as List<ParseObject>;
-        });
-      }
+      setState(() {
+        _pendingRequests = response as List<dynamic>;
+      });
     } catch (e) {
-      debugPrint('❌ خطأ في تحميل الطلبات: $e');
+      debugPrint('❌ خطأ في تحميل الطلبات (Supabase): $e');
     }
   }
 
+  // 🔄 تحويل: تحميل رسائل الدعم
   Future<void> _loadSupportMessages() async {
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('SupportMessages'))
-        ..orderByDescending('createdAt')
-        ..includeObject(['user', 'tenant'])
-        ..setLimit(50);
+      final response = await supabase
+          .from('support_messages')
+          .select('*, user:user_id(*), tenant:tenant_company_id(*)')
+          .order('created_at', ascending: false)
+          .limit(50);
       
-      final response = await query.query();
-      if (response.success && response.results != null) {
-        setState(() {
-          _supportMessages = response.results! as List<ParseObject>;
-        });
-      }
+      setState(() {
+        _supportMessages = response as List<dynamic>;
+      });
     } catch (e) {
-      debugPrint('❌ خطأ في تحميل رسائل الدعم: $e');
+      debugPrint('❌ خطأ في تحميل رسائل الدعم (Supabase): $e');
     }
   }
 
+  // 🔄 تحويل: تحميل الأنشطة الأخيرة
   Future<void> _loadRecentActivities() async {
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('SystemLogs'))
-        ..orderByDescending('createdAt')
-        ..setLimit(20);
+      final response = await supabase
+          .from('system_logs')
+          .select()
+          .order('created_at', ascending: false)
+          .limit(20);
       
-      final response = await query.query();
-      if (response.success && response.results != null) {
-        setState(() {
-          _recentActivities = response.results! as List<ParseObject>;
-        });
-      }
+      setState(() {
+        _recentActivities = response as List<dynamic>;
+      });
     } catch (e) {
-      debugPrint('❌ خطأ في تحميل النشاطات: $e');
+      debugPrint('❌ خطأ في تحميل النشاطات (Supabase): $e');
     }
   }
 
+  // 🔄 تحويل: تحميل إعدادات التطبيق
   Future<void> _loadAppSettings() async {
     try {
-      final query = QueryBuilder<ParseObject>(ParseObject('AppSettings'))
-        ..whereEqualTo('key', 'general_settings');
-      final response = await query.query();
+      final response = await supabase
+          .from('app_settings')
+          .select('value') // جلب عمود القيمة فقط
+          .eq('key', 'general_settings')
+          .limit(1);
 
-      if (response.success && response.results != null && response.results!.isNotEmpty) {
-        final settings = response.results!.first;
+      if (response != null && response.isNotEmpty) {
+        // نفترض أن عمود 'value' يحتوي على JSONB/Map
+        final settings = response.first;
         setState(() {
-          _appSettings = settings.get<Map<String, dynamic>>('value') ?? {};
+          _appSettings = settings['value'] ?? {};
         });
         
         _appNameController.text = _appSettings['appName'] ?? 'تطبيقي';
@@ -338,44 +296,52 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
         _supportPhoneController.text = _appSettings['supportPhone'] ?? '';
       }
     } catch (e) {
-      debugPrint('خطأ في تحميل الإعدادات: $e');
+      debugPrint('خطأ في تحميل الإعدادات (Supabase): $e');
     }
   }
 
-  // ✅ دوال إدارة الأكواد مع رسائل مخصصة
-  Future<void> _toggleCodeStatus(ParseObject code) async {
+  // 🔄 تحويل: تغيير حالة الكود (Update)
+  Future<void> _toggleCodeStatus(Map<String, dynamic> code) async {
     try {
-      final bool isActive = code.get<bool>('isActive') ?? true;
-      code.set('isActive', !isActive);
+      final bool isActive = code['is_active'] ?? true;
+      final String codeId = code['id']; // مفتاح الـ Primary Key في Supabase
+
+      final Map<String, dynamic> updateData = {
+        'is_active': !isActive,
+      };
       
-      // إضافة رسالة توقف مع سبب
       if (!isActive) {
-        code.set('activationMessage', 'تم تفعيل الكود بنجاح');
-        code.set('deactivationMessage', null);
-        code.set('deactivationReason', null);
+        updateData.addAll({
+          'activation_message': 'تم تفعيل الكود بنجاح',
+          'deactivation_message': null,
+          'deactivation_reason': null,
+        });
       } else {
-        code.set('deactivationMessage', 'تم إيقاف الحساب مؤقتاً لحين تسديد المبالغ المستحقة. يرجى التواصل مع الدعم.');
-        code.set('deactivationReason', 'مستحقات مالية');
-        code.set('deactivatedAt', DateTime.now());
+        updateData.addAll({
+          'deactivation_message': 'تم إيقاف الحساب مؤقتاً لحين تسديد المبالغ المستحقة. يرجى التواصل مع الدعم.',
+          'deactivation_reason': 'مستحقات مالية',
+          'deactivated_at': DateTime.now().toIso8601String(),
+        });
       }
       
-      await code.save();
+      await supabase.from('activation_codes').update(updateData).eq('id', codeId);
       
       _showSuccessSnackbar(isActive ? 'تم إيقاف الكود بنجاح' : 'تم تفعيل الكود بنجاح');
       _loadAllCodes();
     } catch (e) {
-      _showErrorSnackbar('خطأ في تغيير حالة الكود: $e');
+      _showErrorSnackbar('خطأ في تغيير حالة الكود (Supabase): $e');
     }
   }
 
-  Future<void> _deleteCode(ParseObject code) async {
+  // 🔄 تحويل: حذف الكود (Delete)
+  Future<void> _deleteCode(Map<String, dynamic> code) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
           title: const Text('حذف الكود'),
-          content: Text('هل تريد حذف الكود ${code.get<String>('code')}؟ لا يمكن التراجع عن هذا الإجراء.'),
+          content: Text('هل تريد حذف الكود ${code['code']}؟ لا يمكن التراجع عن هذا الإجراء.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -393,44 +359,19 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
 
     if (confirm == true) {
       try {
-        await code.delete();
+        await supabase.from('activation_codes').delete().eq('id', code['id']);
         _showSuccessSnackbar('تم حذف الكود بنجاح');
         _loadAllCodes();
         _loadDashboardStats();
       } catch (e) {
-        _showErrorSnackbar('خطأ في حذف الكود: $e');
+        _showErrorSnackbar('خطأ في حذف الكود (Supabase): $e');
       }
     }
-=======
-      setState(() {
-        _dashboardStats = {
-          'totalClients': clientsResponse.count,
-          'activeClients': activeClientsResponse.count,
-          'totalCodes': codesResponse.count,
-          'usedCodes': usedCodesResponse.count,
-          'availableCodes': codesResponse.count - usedCodesResponse.count,
-        };
-      });
-    } catch (e) {
-      debugPrint('خطأ: $e');
-    } finally {
-      setState(() => _isLoading = false);
-    }
   }
 
-  String _generateCode() {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    final random = Random.secure();
-    return List.generate(16, (index) => chars[random.nextInt(chars.length)])
-        .join()
-        .replaceAllMapped(RegExp(r'.{4}'), (match) => '${match.group(0)}-')
-        .substring(0, 19);
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-  }
-
+  // 🔄 تحويل: توليد أكواد التفعيل (Insert)
   Future<void> _generateActivationCodes() async {
     final countController = TextEditingController(text: '1');
-<<<<<<< HEAD
     final customerNameController = TextEditingController();
     final companyNameController = TextEditingController();
     String selectedPlan = 'starter';
@@ -447,260 +388,169 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
         plans: plans,
         onPlanChanged: (value) => selectedPlan = value!,
         onValidityChanged: (value) => validityDays = value!,
-=======
-    String selectedPlan = 'starter';
-    int validityDays = 365;
-
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => Directionality(
-        textDirection: ui.TextDirection.rtl,
-        child: StatefulBuilder(
-          builder: (context, setStateDialog) {
-            final plan = plans[selectedPlan]!;
-
-            return AlertDialog(
-              title: Row(
-                children: [
-                  const Icon(Icons.vpn_key, color: Colors.indigo),
-                  const SizedBox(width: 8),
-                  const Text('توليد أكواد تفعيل'),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: countController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'عدد الأكواد',
-                        border: OutlineInputBorder(),
-                        prefixIcon: Icon(Icons.numbers),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
-                      value: selectedPlan,
-                      decoration: const InputDecoration(
-                        labelText: 'نوع الخطة',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: plans.entries
-                          .map(
-                            (e) => DropdownMenuItem(
-                              value: e.key,
-                              child: Row(
-                                children: [
-                                  Icon(Icons.star, color: e.value['color'], size: 20),
-                                  const SizedBox(width: 8),
-                                  Text('${e.value['nameAr']} (\$${e.value['price']})'),
-                                ],
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) => setStateDialog(() => selectedPlan = value!),
-                    ),
-                    const SizedBox(height: 16),
-                    DropdownButtonFormField<int>(
-                      value: validityDays,
-                      decoration: const InputDecoration(
-                        labelText: 'صلاحية الكود',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 30, child: Text('شهر واحد')),
-                        DropdownMenuItem(value: 90, child: Text('3 أشهر')),
-                        DropdownMenuItem(value: 180, child: Text('6 أشهر')),
-                        DropdownMenuItem(value: 365, child: Text('سنة كاملة')),
-                        DropdownMenuItem(value: -1, child: Text('غير محدود')),
-                      ],
-                      onChanged: (value) => setStateDialog(() => validityDays = value!),
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: plan['color'].withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: plan['color']),
-                      ),
-                      child: Column(
-                        children: [
-                          Text(
-                            plan['nameAr'],
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              color: plan['color'],
-                            ),
-                          ),
-                          const Divider(),
-                          _infoRow('السعر', '\$${plan['price']}/شهر'),
-                          _infoRow('الموظفين', plan['maxUsers'] == -1 ? 'غير محدود' : '${plan['maxUsers']}'),
-                          _infoRow('المشتركين', plan['maxSubscribers'] == -1 ? 'غير محدود' : '${plan['maxSubscribers']}'),
-                          _infoRow('المنتجات', plan['maxProducts'] == -1 ? 'غير محدود' : '${plan['maxProducts']}'),
-                          _infoRow('التخزين', plan['storage']),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('إلغاء'),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () => Navigator.pop(context, true),
-                  icon: const Icon(Icons.check),
-                  label: const Text('توليد الأكواد'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.indigo,
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
       ),
     );
 
     if (result == true) {
       setState(() => _isLoading = true);
-<<<<<<< HEAD
       try {
         final count = int.tryParse(countController.text) ?? 1;
         final customerName = customerNameController.text.trim();
         final companyName = companyNameController.text.trim();
+        final currentUserId = supabase.auth.currentUser?.id; // 🔄 جلب مُعرف المستخدم الحالي من Supabase Auth
+
+        final codesToInsert = <Map<String, dynamic>>[];
 
         for (int i = 0; i < count; i++) {
-          final code = ParseObject('ActivationCodes')
-            ..set('code', _generateRandomCode())
-            ..set('plan', selectedPlan)
-            ..set('duration', validityDays)
-            ..set('isUsed', false)
-            ..set('isActive', true)
-            ..set('expiresAt', DateTime.now().add(Duration(days: validityDays)))
-            ..set('customerName', customerName.isNotEmpty ? customerName : null)
-            ..set('companyName', companyName.isNotEmpty ? companyName : null)
-            ..set('createdBy', (await ParseUser.currentUser())?.objectId);
-
-          await code.save();
+          codesToInsert.add({
+            'code': _generateRandomCode(),
+            'plan': selectedPlan,
+            'duration': validityDays,
+            'is_used': false, // استخدام snake_case
+            'is_active': true,
+            'expires_at': DateTime.now().add(Duration(days: validityDays)).toIso8601String(),
+            'customer_name': customerName.isNotEmpty ? customerName : null,
+            'company_name': companyName.isNotEmpty ? companyName : null,
+            'created_by': currentUserId, // 🔄 استخدام مُعرف Supabase
+          });
         }
+
+        // 🔄 Supabase: Insert متعدد
+        await supabase.from('activation_codes').insert(codesToInsert);
 
         _showSuccessSnackbar('تم توليد $count كود بنجاح');
         _loadAllCodes();
         _loadDashboardStats();
       } catch (e) {
-        _showErrorSnackbar('خطأ في توليد الأكواد: $e');
-=======
-
-      try {
-        final count = int.tryParse(countController.text) ?? 1;
-        final generatedCodes = <String>[];
-        final codeObjects = <ParseObject>[];
-
-        for (int i = 0; i < count; i++) {
-          final codeString = _generateCode();
-          generatedCodes.add(codeString);
-
-          final code = ParseObject('ActivationCodes')
-            ..set('code', codeString)
-            ..set('plan', selectedPlan)
-            ..set('isUsed', false)
-            ..set('validityDays', validityDays)
-            ..set('expiresAt', validityDays > 0 ? DateTime.now().add(Duration(days: validityDays)) : null);
-
-          codeObjects.add(code);
-        }
-
-        // الكود المصحح البديل الذي يعمل مع جميع الإصدارات
-        for (var codeObject in codeObjects) {
-          await codeObject.save();
-        }
-         // يمكنك استبدال سطر الرد في الكود الأصلي بالآتي لإكمال التدفق:
-         final response = ParseResponse()..success = true; // إنشاء رد ناجح وهمي للمتابعة
-
-        if (mounted) {
-          _showGeneratedCodes(generatedCodes, selectedPlan);
-          _loadDashboardStats();
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
-          );
-        }
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
+        _showErrorSnackbar('خطأ في توليد الأكواد (Supabase): $e');
       } finally {
         setState(() => _isLoading = false);
       }
     }
   }
 
-<<<<<<< HEAD
+  // ✅ تم الإبقاء على دالة توليد الكود العشوائي
   String _generateRandomCode() {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
     final random = Random();
     return List.generate(12, (index) => chars[random.nextInt(chars.length)]).join();
   }
 
-  // ✅ تحديث حالة طلبات الشراء
-  Future<void> _updatePurchaseRequestStatus(ParseObject request, String newStatus) async {
+  // 🔄 تحويل: تحديث حالة طلبات الشراء (Update)
+  Future<void> _updatePurchaseRequestStatus(Map<String, dynamic> request, String newStatus) async {
     try {
-      request.set('status', newStatus);
-      request.set('processedAt', DateTime.now());
-      request.set('processedBy', (await ParseUser.currentUser())?.objectId);
+      final String requestId = request['id'];
+      final currentUserId = supabase.auth.currentUser?.id;
+
+      final updateData = {
+        'status': newStatus,
+        'processed_at': DateTime.now().toIso8601String(),
+        'processed_by': currentUserId,
+      };
 
       if (newStatus == 'completed') {
         await _generateCodeForPurchase(request);
       }
 
-      await request.save();
+      await supabase.from('purchase_requests').update(updateData).eq('id', requestId);
+      
       _showSuccessSnackbar('تم تحديث حالة الطلب إلى ${_getPurchaseStatusText(newStatus)}');
       _loadPurchaseRequests();
       _loadDashboardStats();
     } catch (e) {
-      _showErrorSnackbar('خطأ في تحديث حالة الطلب: $e');
+      _showErrorSnackbar('خطأ في تحديث حالة الطلب (Supabase): $e');
     }
   }
 
-  Future<void> _generateCodeForPurchase(ParseObject purchaseRequest) async {
+  // 🔄 تحويل: توليد كود لطلب شراء مكتمل (Insert)
+  Future<void> _generateCodeForPurchase(Map<String, dynamic> purchaseRequest) async {
     try {
-      final requestedPlan = purchaseRequest.get<String>('requestedPlan') ?? 'starter';
-      final customerName = purchaseRequest.get<String>('customerName') ?? '';
-      final companyName = purchaseRequest.get<String>('companyName') ?? '';
-      
-      final code = ParseObject('ActivationCodes')
-        ..set('code', _generateRandomCode())
-        ..set('plan', requestedPlan)
-        ..set('duration', plans[requestedPlan]!['duration'])
-        ..set('isUsed', false)
-        ..set('isActive', true)
-        ..set('expiresAt', DateTime.now().add(Duration(days: plans[requestedPlan]!['duration'])))
-        ..set('customerName', customerName)
-        ..set('companyName', companyName)
-        ..set('purchaseRequest', purchaseRequest.toPointer())
-        ..set('createdBy', (await ParseUser.currentUser())?.objectId);
+      final requestedPlan = purchaseRequest['requested_plan'] ?? 'starter';
+      final customerName = purchaseRequest['customer_name'] ?? '';
+      final companyName = purchaseRequest['company_name'] ?? '';
+      final currentUserId = supabase.auth.currentUser?.id;
+      final generatedCode = _generateRandomCode();
 
-      await code.save();
+      final codeData = {
+        'code': generatedCode,
+        'plan': requestedPlan,
+        'duration': plans[requestedPlan]!['duration'],
+        'is_used': false,
+        'is_active': true,
+        'expires_at': DateTime.now().add(Duration(days: plans[requestedPlan]!['duration'])).toIso8601String(),
+        'customer_name': customerName,
+        'company_name': companyName,
+        'purchase_request_id': purchaseRequest['id'], // 🔑 ربط بـ ID الطلب
+        'created_by': currentUserId,
+      };
+
+      // 🔄 Insert الكود الجديد
+      await supabase.from('activation_codes').insert(codeData);
       
-      purchaseRequest.set('generatedCode', code.get<String>('code'));
-      await purchaseRequest.save();
+      // 🔄 Update طلب الشراء لربطه بالكود الذي تم توليده
+      await supabase.from('purchase_requests').update({'generated_code': generatedCode}).eq('id', purchaseRequest['id']);
       
       _showSuccessSnackbar('تم توليد كود تفعيل للعميل');
     } catch (e) {
-      debugPrint('❌ خطأ في توليد الكود للطلب: $e');
+      debugPrint('❌ خطأ في توليد الكود للطلب (Supabase): $e');
     }
   }
 
-  // ✅ دوال مساعدة
+  // 🔄 تحويل: حفظ الإعدادات (Upsert)
+  Future<void> _saveAppSettings() async {
+    try {
+      final settingsData = {
+        'app_name': _appNameController.text,
+        'support_email': _supportEmailController.text,
+        'support_phone': _supportPhoneController.text,
+      };
+
+      // 🔄 Supabase: Upsert (Insert Or Update)
+      // نفترض أن 'key' هو المفتاح الأساسي (Primary Key) في جدول 'app_settings'
+      await supabase.from('app_settings').upsert({
+        'key': 'general_settings',
+        'value': settingsData,
+      }, onConflict: 'key'); 
+
+      _showSuccessSnackbar('تم حفظ الإعدادات بنجاح');
+    } catch (e) {
+      _showErrorSnackbar('خطأ في حفظ الإعدادات (Supabase): $e');
+    }
+  }
+
+  // 🔄 تحويل: تسجيل الخروج
+  Future<void> _logout(BuildContext context) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تسجيل الخروج'),
+          content: const Text('هل تريد تسجيل الخروج؟'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text('خروج'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirm == true) {
+      // 🔄 Supabase: تسجيل الخروج
+      await supabase.auth.signOut();
+      if (context.mounted) {
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+      }
+    }
+  }
+
+  // ---------------------- الدوال المساعدة والـ UI ----------------------
+  
+  // ✅ تم الإبقاء على الدوال المساعدة
   String _getPurchaseStatusText(String status) {
     switch (status) {
       case 'pending': return 'معلق';
@@ -718,16 +568,6 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
       case 'completed': return Colors.green;
       case 'cancelled': return Colors.red;
       default: return Colors.grey;
-    }
-  }
-
-  String _getContactMethodText(String method) {
-    switch (method) {
-      case 'whatsapp': return 'واتساب';
-      case 'telegram': return 'تلغرام';
-      case 'email': return 'بريد إلكتروني';
-      case 'phone': return 'مكالمة';
-      default: return method;
     }
   }
 
@@ -770,9 +610,18 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
     );
   }
 
-  String _formatDate(DateTime? date) {
+  String _formatDate(dynamic date) {
     if (date == null) return 'غير محدد';
-    return '${date.day}/${date.month}/${date.year}';
+    // 🔄 تحويل: Supabase ترجع الـ String لـ DateTime
+    DateTime dt;
+    if (date is String) {
+      dt = DateTime.parse(date);
+    } else if (date is DateTime) {
+      dt = date;
+    } else {
+      return 'غير محدد';
+    }
+    return '${dt.day}/${dt.month}/${dt.year}';
   }
 
   // ✅ دوال الرسوم البيانية
@@ -785,14 +634,14 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
       PieChartSectionData(
         color: Colors.green,
         value: active.toDouble(),
-        title: '${((active / total) * 100).toStringAsFixed(1)}%',
+        title: total > 0 ? '${((active / total) * 100).toStringAsFixed(1)}%' : '0.0%',
         radius: 40,
         titleStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
       ),
       PieChartSectionData(
         color: Colors.red,
         value: inactive.toDouble(),
-        title: '${((inactive / total) * 100).toStringAsFixed(1)}%',
+        title: total > 0 ? '${((inactive / total) * 100).toStringAsFixed(1)}%' : '0.0%',
         radius: 40,
         titleStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
       ),
@@ -801,59 +650,35 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
 
   List<BarChartGroupData> _buildBarChartData() {
     final planCounts = {
-      'starter': _allCodes.where((code) => code.get<String>('plan') == 'starter').length,
-      'premium': _allCodes.where((code) => code.get<String>('plan') == 'premium').length,
-      'enterprise': _allCodes.where((code) => code.get<String>('plan') == 'enterprise').length,
+      'starter': _allCodes.where((code) => code['plan'] == 'starter').length,
+      'premium': _allCodes.where((code) => code['plan'] == 'premium').length,
+      'enterprise': _allCodes.where((code) => code['plan'] == 'enterprise').length,
     };
 
+    // ... (منطق بناء الرسم البياني)
     return [
       BarChartGroupData(
         x: 0,
-        barRods: [
-          BarChartRodData(
-            toY: planCounts['starter']!.toDouble(),
-            color: Colors.blue,
-            width: 16,
-          ),
-        ],
+        barRods: [BarChartRodData(toY: planCounts['starter']!.toDouble(), color: Colors.blue, width: 16)],
         showingTooltipIndicators: [0],
       ),
       BarChartGroupData(
         x: 1,
-        barRods: [
-          BarChartRodData(
-            toY: planCounts['premium']!.toDouble(),
-            color: Colors.purple,
-            width: 16,
-          ),
-        ],
+        barRods: [BarChartRodData(toY: planCounts['premium']!.toDouble(), color: Colors.purple, width: 16)],
         showingTooltipIndicators: [0],
       ),
       BarChartGroupData(
         x: 2,
-        barRods: [
-          BarChartRodData(
-            toY: planCounts['enterprise']!.toDouble(),
-            color: Colors.amber,
-            width: 16,
-          ),
-        ],
+        barRods: [BarChartRodData(toY: planCounts['enterprise']!.toDouble(), color: Colors.amber, width: 16)],
         showingTooltipIndicators: [0],
       ),
     ];
   }
 
-  // ✅ إضافة رسم بياني للأسهم (الاتجاهات)
   Widget _buildLineChart() {
-    // بيانات نموذجية للرسم البياني الخطي
+    // ... (بيانات نموذجية للرسم البياني الخطي)
     final spots = [
-      FlSpot(0, 5),
-      FlSpot(1, 8),
-      FlSpot(2, 12),
-      FlSpot(3, 6),
-      FlSpot(4, 15),
-      FlSpot(5, 18),
-      FlSpot(6, 20),
+      FlSpot(0, 5), FlSpot(1, 8), FlSpot(2, 12), FlSpot(3, 6), FlSpot(4, 15), FlSpot(5, 18), FlSpot(6, 20),
     ];
 
     return LineChart(
@@ -861,25 +686,30 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
         gridData: FlGridData(show: false),
         titlesData: FlTitlesData(show: false),
         borderData: FlBorderData(show: false),
-        minX: 0,
-        maxX: 6,
-        minY: 0,
-        maxY: 25,
+        minX: 0, maxX: 6, minY: 0, maxY: 25,
         lineBarsData: [
           LineChartBarData(
-            spots: spots,
-            isCurved: true,
-            color: Colors.green,
-            barWidth: 3,
-            isStrokeCapRound: true,
-            belowBarData: BarAreaData(show: false),
+            spots: spots, isCurved: true, color: Colors.green, barWidth: 3,
+            isStrokeCapRound: true, belowBarData: BarAreaData(show: false),
           ),
         ],
       ),
     );
   }
 
-  // ✅ واجهة المستخدم
+  @override
+  void dispose() {
+    _tabController.dispose();
+    _appNameController.dispose();
+    _supportEmailController.dispose();
+    _supportPhoneController.dispose();
+    super.dispose();
+  }
+
+  // =================================================================
+  //              واجهة المستخدم (UI) - تم دمج جميع التبويبات
+  // =================================================================
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -890,16 +720,8 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
           backgroundColor: Colors.indigo,
           foregroundColor: Colors.white,
           actions: [
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              onPressed: _loadAllData,
-              tooltip: 'تحديث',
-            ),
-            IconButton(
-              icon: const Icon(Icons.logout),
-              onPressed: () => _logout(context),
-              tooltip: 'تسجيل الخروج',
-            ),
+            IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAllData, tooltip: 'تحديث'),
+            IconButton(icon: const Icon(Icons.logout), onPressed: () => _logout(context), tooltip: 'تسجيل الخروج'),
           ],
           bottom: TabBar(
             controller: _tabController,
@@ -933,6 +755,10 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
     );
   }
 
+  // -------------------------------------------------------------------
+  // الدوال الخاصة ببناء التبويبات (تم الاحتفاظ بها من كود الـ HEAD)
+  // -------------------------------------------------------------------
+
   Widget _buildDashboardTab() {
     return RefreshIndicator(
       onRefresh: _loadAllData,
@@ -940,40 +766,33 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            // الإحصائيات السريعة - تصميم مضغوط
             GridView.count(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: 4,
+              crossAxisCount: 3, // تم تعديلها لتناسب الشاشة
               mainAxisSpacing: 8,
               crossAxisSpacing: 8,
-              childAspectRatio: 0.7,
+              childAspectRatio: 1.2, // تم تعديلها لتناسب الشاشة
               children: [
                 _buildCompactStatCard('العملاء', '${_dashboardStats['totalClients']}', Icons.people, Colors.blue),
                 _buildCompactStatCard('النشطين', '${_dashboardStats['activeClients']}', Icons.check_circle, Colors.green),
                 _buildCompactStatCard('الأكواد', '${_dashboardStats['totalCodes']}', Icons.vpn_key, Colors.purple),
                 _buildCompactStatCard('المستخدمة', '${_dashboardStats['usedCodes']}', Icons.verified, Colors.orange),
                 _buildCompactStatCard('المتاحة', '${_dashboardStats['availableCodes']}', Icons.lock_open, Colors.teal),
+                _buildCompactStatCard('الإيرادات', '\$${_dashboardStats['revenue']}', Icons.attach_money, Colors.green),
                 _buildCompactStatCard('تنتهي قريباً', '${_dashboardStats['expiringSoon']}', Icons.warning, Colors.red),
                 _buildCompactStatCard('طلبات الشراء', '${_dashboardStats['pendingPurchases']}', Icons.shopping_cart, Colors.amber),
-                _buildCompactStatCard('الإيرادات', '\$${_dashboardStats['revenue']}', Icons.attach_money, Colors.green),
                 _buildCompactStatCard('الموظفين', '${_dashboardStats['totalEmployees']}', Icons.people_alt, Colors.indigo),
               ],
             ),
-
             const SizedBox(height: 20),
-
-            // الرسوم البيانية - تصميم جديد
             Row(
               children: [
                 Expanded(
                   child: _buildChartCard(
                     'توزيع العملاء',
                     PieChart(
-                      PieChartData(
-                        sections: _buildPieChartData(),
-                        centerSpaceRadius: 30,
-                      ),
+                      PieChartData(sections: _buildPieChartData(), centerSpaceRadius: 30),
                     ),
                   ),
                 ),
@@ -981,18 +800,12 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
                 Expanded(
                   child: _buildChartCard(
                     'الاتجاهات',
-                    SizedBox(
-                      height: 200,
-                      child: _buildLineChart(),
-                    ),
+                    SizedBox(height: 200, child: _buildLineChart()),
                   ),
                 ),
               ],
             ),
-
             const SizedBox(height: 16),
-
-            // رسم بياني أخر
             _buildChartCard(
               'الخطط الأكثر استخداماً',
               BarChart(
@@ -1017,10 +830,7 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
                 ),
               ),
             ),
-
             const SizedBox(height: 20),
-
-            // النشاط الأخير
             _buildActivityCard(),
           ],
         ),
@@ -1040,7 +850,7 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
             const SizedBox(height: 8),
             Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
             const SizedBox(height: 4),
-            Text(title, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+            Text(title, style: const TextStyle(fontSize: 10, color: Colors.grey), textAlign: TextAlign.center),
           ],
         ),
       ),
@@ -1079,8 +889,9 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
                     children: _recentActivities.take(5).map((activity) => ListTile(
                       dense: true,
                       leading: const Icon(Icons.history, size: 16),
-                      title: Text(activity.get<String>('action') ?? 'نشاط', style: const TextStyle(fontSize: 12)),
-                      subtitle: Text(_formatDate(activity.get<DateTime>('createdAt')), style: const TextStyle(fontSize: 10)),
+                      title: Text(activity['action'] ?? 'نشاط', style: const TextStyle(fontSize: 12)),
+                      // 🔄 استخدام _formatDate مع التاريخ من Supabase
+                      subtitle: Text(_formatDate(activity['created_at']), style: const TextStyle(fontSize: 10)),
                     )).toList(),
                   ),
           ],
@@ -1118,7 +929,7 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
                     padding: const EdgeInsets.all(8),
                     itemCount: _allCodes.length,
                     itemBuilder: (context, index) {
-                      final code = _allCodes[index];
+                      final code = _allCodes[index] as Map<String, dynamic>;
                       return _buildCodeCard(code);
                     },
                   ),
@@ -1128,12 +939,12 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
     );
   }
 
-  Widget _buildCodeCard(ParseObject code) {
-    final isUsed = code.get<bool>('isUsed') ?? false;
-    final isActive = code.get<bool>('isActive') ?? true;
-    final customerName = code.get<String>('customerName');
-    final companyName = code.get<String>('companyName');
-    final deactivationMessage = code.get<String>('deactivationMessage');
+  Widget _buildCodeCard(Map<String, dynamic> code) {
+    final isUsed = code['is_used'] ?? false;
+    final isActive = code['is_active'] ?? true;
+    final customerName = code['customer_name'];
+    final companyName = code['company_name'];
+    final deactivationMessage = code['deactivation_message'];
 
     return Card(
       margin: const EdgeInsets.all(4),
@@ -1146,7 +957,7 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SelectableText(
-              code.get<String>('code') ?? '',
+              code['code'] ?? '',
               style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold),
             ),
             if (customerName != null) Text('العميل: $customerName', style: const TextStyle(fontSize: 12)),
@@ -1155,7 +966,7 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
               Text(deactivationMessage, style: const TextStyle(fontSize: 10, color: Colors.red)),
           ],
         ),
-        subtitle: Text('الخطة: ${code.get<String>('plan')} - ${isUsed ? 'مستخدم' : 'متاح'}'),
+        subtitle: Text('الخطة: ${code['plan']} - ${isUsed ? 'مستخدم' : 'متاح'}'),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1182,17 +993,19 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
           : ListView.builder(
               itemCount: _companies.length,
               itemBuilder: (context, index) {
-                final company = _companies[index];
+                final company = _companies[index] as Map<String, dynamic>;
                 return _buildCompanyCard(company);
               },
             ),
     );
   }
 
-  Widget _buildCompanyCard(ParseObject company) {
-    final subscriptionEnd = company.get<DateTime>('subscriptionExpiresAt');
+  Widget _buildCompanyCard(Map<String, dynamic> company) {
+    // 🔄 استخدام عمود 'subscription_expires_at'
+    final subscriptionEndStr = company['subscription_expires_at'] as String?;
+    final subscriptionEnd = subscriptionEndStr != null ? DateTime.parse(subscriptionEndStr) : null;
     final daysLeft = _getDaysUntilExpiry(subscriptionEnd);
-    final companyName = company.get<String>('tenantName') ?? 'غير معروف';
+    final companyName = company['tenant_name'] ?? 'غير معروف';
 
     return Card(
       margin: const EdgeInsets.all(8),
@@ -1205,12 +1018,12 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
             Text('الحالة: ${_getSubscriptionStatus(subscriptionEnd)}'),
             if (daysLeft <= 30 && daysLeft > 0)
               Text('متبقي $daysLeft يوم للتجديد', style: const TextStyle(color: Colors.orange)),
-            if (daysLeft <= 0)
+            if (daysLeft <= 0 && subscriptionEnd != null)
               const Text('الاشتراك منتهي', style: TextStyle(color: Colors.red)),
           ],
         ),
         trailing: Chip(
-          label: Text('${_getSubscriptionStatus(subscriptionEnd)}'),
+          label: Text(_getSubscriptionStatus(subscriptionEnd)),
           backgroundColor: _getSubscriptionColor(subscriptionEnd),
         ),
       ),
@@ -1225,25 +1038,25 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
           : ListView.builder(
               itemCount: _purchaseRequests.length,
               itemBuilder: (context, index) {
-                final request = _purchaseRequests[index];
+                final request = _purchaseRequests[index] as Map<String, dynamic>;
                 return _buildPurchaseRequestCard(request);
               },
             ),
     );
   }
 
-  Widget _buildPurchaseRequestCard(ParseObject request) {
+  Widget _buildPurchaseRequestCard(Map<String, dynamic> request) {
     return Card(
       margin: const EdgeInsets.all(8),
       child: ListTile(
-        leading: Icon(Icons.shopping_cart, color: _getPurchaseStatusColor(request.get<String>('status') ?? 'pending')),
-        title: Text(request.get<String>('customerName') ?? 'غير معروف'),
+        leading: Icon(Icons.shopping_cart, color: _getPurchaseStatusColor(request['status'] ?? 'pending')),
+        title: Text(request['customer_name'] ?? 'غير معروف'),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('البريد: ${request.get<String>('customerEmail')}'),
-            Text('الهاتف: ${request.get<String>('customerPhone')}'),
-            Text('الخطة: ${plans[request.get<String>('requestedPlan')]?['nameAr']}'),
+            Text('البريد: ${request['customer_email']}'),
+            Text('الهاتف: ${request['customer_phone']}'),
+            Text('الخطة: ${plans[request['requested_plan']]?['nameAr']}'),
           ],
         ),
         trailing: PopupMenuButton(
@@ -1266,12 +1079,12 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
           : ListView.builder(
               itemCount: _supportMessages.length,
               itemBuilder: (context, index) {
-                final message = _supportMessages[index];
+                final message = _supportMessages[index] as Map<String, dynamic>;
                 return ListTile(
                   leading: const Icon(Icons.support),
-                  title: Text(message.get<String>('subject') ?? 'بدون عنوان'),
-                  subtitle: Text(message.get<String>('message') ?? ''),
-                  trailing: Text(_formatDate(message.get<DateTime>('createdAt'))),
+                  title: Text(message['subject'] ?? 'بدون عنوان'),
+                  subtitle: Text(message['message'] ?? ''),
+                  trailing: Text(_formatDate(message['created_at'])),
                 );
               },
             ),
@@ -1289,96 +1102,10 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
           const SizedBox(height: 20),
           _buildChartCard('اتجاهات النمو', SizedBox(height: 200, child: _buildLineChart())),
         ],
-=======
-  void _showGeneratedCodes(List<String> codes, String plan) {
-    final planInfo = plans[plan]!;
-
-    showDialog(
-      context: context,
-      builder: (context) => Directionality(
-        textDirection: ui.TextDirection.rtl,
-        child: AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.check_circle, color: Colors.green),
-              const SizedBox(width: 8),
-              Text('تم توليد ${codes.length} كود'),
-            ],
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: planInfo['color'].withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.star, color: planInfo['color']),
-                      const SizedBox(width: 8),
-                      Text('خطة ${planInfo['nameAr']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Expanded(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: codes.length,
-                    itemBuilder: (context, index) {
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: planInfo['color'],
-                            child: Text('${index + 1}', style: const TextStyle(color: Colors.white)),
-                          ),
-                          title: SelectableText(codes[index], style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold)),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.copy),
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: codes[index]));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('تم نسخ الكود'), duration: Duration(seconds: 1)),
-                              );
-                            },
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton.icon(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: codes.join('\n')));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم نسخ جميع الأكواد')),
-                );
-              },
-              icon: const Icon(Icons.copy_all),
-              label: const Text('نسخ الكل'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
-            ),
-          ],
-        ),
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
       ),
     );
   }
 
-<<<<<<< HEAD
   Widget _buildSettingsTab() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -1407,112 +1134,9 @@ class _SuperAdminDashboardState extends State<SuperAdminDashboard> {
       ),
     );
   }
-
-  Future<void> _saveAppSettings() async {
-    try {
-      final query = QueryBuilder<ParseObject>(ParseObject('AppSettings'))
-        ..whereEqualTo('key', 'general_settings');
-      final response = await query.query();
-
-      ParseObject settings;
-      if (response.success && response.results != null && response.results!.isNotEmpty) {
-        settings = response.results!.first;
-      } else {
-        settings = ParseObject('AppSettings');
-      }
-
-      settings.set('key', 'general_settings');
-      settings.set('value', {
-        'appName': _appNameController.text,
-        'supportEmail': _supportEmailController.text,
-        'supportPhone': _supportPhoneController.text,
-      });
-
-      await settings.save();
-      _showSuccessSnackbar('تم حفظ الإعدادات بنجاح');
-    } catch (e) {
-      _showErrorSnackbar('خطأ في حفظ الإعدادات: $e');
-=======
-  Future<void> _viewAllCodes() async {
-    setState(() => _isLoading = true);
-
-    try {
-      final query = QueryBuilder<ParseObject>(ParseObject('ActivationCodes'))
-        ..orderByDescending('createdAt');
-
-      final response = await query.query();
-
-      if (response.success && response.results != null && mounted) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => _AllCodesScreen(codes: response.results as List<ParseObject>, plans: plans),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
-        );
-      }
-    } finally {
-      setState(() => _isLoading = false);
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-    }
-  }
-
-  Future<void> _logout(BuildContext context) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-<<<<<<< HEAD
-      builder: (context) => AlertDialog(
-        title: const Text('تسجيل الخروج'),
-        content: const Text('هل تريد تسجيل الخروج؟'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('خروج'),
-          ),
-        ],
-=======
-      builder: (context) => Directionality(
-        textDirection: ui.TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('تسجيل الخروج'),
-          content: const Text('هل تريد تسجيل الخروج؟'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-              child: const Text('خروج'),
-            ),
-          ],
-        ),
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
-      ),
-    );
-
-    if (confirm == true) {
-      final user = await ParseUser.currentUser() as ParseUser?;
-      if (user != null) await user.logout();
-      if (context.mounted) {
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
-      }
-    }
-  }
-
-<<<<<<< HEAD
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
 }
 
+// ✅ تم الإبقاء على Dialog توليد الأكواد
 class _GenerateCodesDialog extends StatefulWidget {
   final TextEditingController countController;
   final TextEditingController customerNameController;
@@ -1631,229 +1255,8 @@ class _GenerateCodesDialogState extends State<_GenerateCodesDialog> {
             onPressed: () => Navigator.pop(context, true),
             child: const Text('توليد'),
           ),
-=======
-  Widget _infoRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 12)),
-          Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
         ],
       ),
     );
   }
-<<<<<<< HEAD
 }
-=======
-
-  Widget _statCard(String label, String value, IconData icon, Color color) {
-    return Card(
-      elevation: 4,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: color, size: 32),
-            const SizedBox(height: 8),
-            Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color)),
-            const SizedBox(height: 4),
-            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: ui.TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('لوحة السوبر أدمن'),
-          backgroundColor: Colors.indigo,
-          foregroundColor: Colors.white,
-          actions: [
-            IconButton(icon: const Icon(Icons.refresh), onPressed: _loadDashboardStats),
-            IconButton(icon: const Icon(Icons.logout), onPressed: () => _logout(context)),
-          ],
-        ),
-        body: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : RefreshIndicator(
-                onRefresh: _loadDashboardStats,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      GridView.count(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        crossAxisCount: 2,
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
-                        childAspectRatio: 1.5,
-                        children: [
-                          _statCard('إجمالي العملاء', '${_dashboardStats['totalClients']}', Icons.business, Colors.blue),
-                          _statCard('العملاء النشطين', '${_dashboardStats['activeClients']}', Icons.check_circle, Colors.green),
-                          _statCard('إجمالي الأكواد', '${_dashboardStats['totalCodes']}', Icons.vpn_key, Colors.purple),
-                          _statCard('الأكواد المتاحة', '${_dashboardStats['availableCodes']}', Icons.inventory, Colors.orange),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      Card(
-                        elevation: 4,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            children: [
-                              const Text('الإجراءات السريعة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 16),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: ElevatedButton.icon(
-                                      onPressed: _generateActivationCodes,
-                                      icon: const Icon(Icons.add_circle),
-                                      label: const Text('توليد أكواد'),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.indigo,
-                                        foregroundColor: Colors.white,
-                                        padding: const EdgeInsets.all(16),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: ElevatedButton.icon(
-                                      onPressed: _viewAllCodes,
-                                      icon: const Icon(Icons.list),
-                                      label: const Text('عرض الأكواد'),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.purple,
-                                        foregroundColor: Colors.white,
-                                        padding: const EdgeInsets.all(16),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              ElevatedButton.icon(
-                                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ClientsScreen())),
-                                icon: const Icon(Icons.business),
-                                label: const Text('إدارة العملاء'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.green,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.all(16),
-                                  minimumSize: const Size(double.infinity, 50),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text('الخطط المتاحة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 12),
-                      ...plans.entries.map((entry) {
-                        final plan = entry.value;
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          child: ExpansionTile(
-                            leading: CircleAvatar(
-                              backgroundColor: plan['color'],
-                              child: const Icon(Icons.star, color: Colors.white),
-                            ),
-                            title: Text(plan['nameAr'], style: const TextStyle(fontWeight: FontWeight.bold)),
-                            subtitle: Text('\$${plan['price']}/شهر'),
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _infoRow('الموظفين', plan['maxUsers'] == -1 ? 'غير محدود' : '${plan['maxUsers']}'),
-                                    _infoRow('المشتركين', plan['maxSubscribers'] == -1 ? 'غير محدود' : '${plan['maxSubscribers']}'),
-                                    _infoRow('المنتجات', plan['maxProducts'] == -1 ? 'غير محدود' : '${plan['maxProducts']}'),
-                                    _infoRow('التخزين', plan['storage']),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                ),
-              ),
-      ),
-    );
-  }
-}
-
-class _AllCodesScreen extends StatelessWidget {
-  final List<ParseObject> codes;
-  final Map<String, Map<String, dynamic>> plans;
-
-  const _AllCodesScreen({required this.codes, required this.plans});
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: ui.TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text('جميع أكواد التفعيل (${codes.length})'),
-          backgroundColor: Colors.indigo,
-          foregroundColor: Colors.white,
-        ),
-        body: ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: codes.length,
-          itemBuilder: (context, index) {
-            final code = codes[index];
-            final codeString = code.get<String>('code') ?? '';
-            final plan = code.get<String>('plan') ?? '';
-            final isUsed = code.get<bool>('isUsed') ?? false;
-            final expiresAt = code.get<DateTime>('expiresAt');
-            final planInfo = plans[plan];
-
-            return Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: isUsed ? Colors.grey : planInfo?['color'] ?? Colors.blue,
-                  child: Icon(isUsed ? Icons.check : Icons.vpn_key, color: Colors.white),
-                ),
-                title: SelectableText(codeString, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold)),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${planInfo?['nameAr'] ?? plan} • ${isUsed ? 'مستخدم' : 'متاح'}'),
-                    if (expiresAt != null) Text('ينتهي: ${expiresAt.toString().split(' ')[0]}'),
-                  ],
-                ),
-                trailing: IconButton(
-                  icon: const Icon(Icons.copy),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: codeString));
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ الكود')));
-                  },
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
->>>>>>> 393fb370e42dfa26315994a9f6f77e0f5d18c1b8
