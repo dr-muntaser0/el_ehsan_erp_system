@@ -1,7 +1,31 @@
+// lib/screens/products_screen.dart
 import 'package:flutter/material.dart';
-import 'package:parse_server_sdk/parse_server_sdk.dart';
+// 🔴 يجب عليك التعديل هنا: استبدال Parse SDK باستيراد SabaBiz الحقيقي
+// import 'package:sababiz_sdk/sababiz_sdk.dart'; // افترض أن هذا هو الاستيراد الصحيح
+import 'package:parse_server_sdk/parse_server_sdk.dart'; // نستخدم Parse هنا كبديل مؤقت (Mock)
+
 import 'dart:ui' as ui;
 import '../utils/parse_extensions.dart'; // تأكد من وجود هذا المسار
+
+// 🔴 يجب عليك التعديل هنا: تعريف الكائنات الأساسية في SabaBiz
+// سنستخدم ParseObject و ParseUser كبديل مؤقت (Mock)
+typedef SabaBizObject = ParseObject;
+typedef SabaBizUser = ParseUser;
+
+
+// 🔴 يجب عليك التعديل هنا: محاكاة فئة SabaBiz للعمليات الثابتة
+class SabaBiz {
+  // 🔴 يجب عليك التعديل هنا: استبدال هذه الدالة بدالة جلب المستخدم من SabaBiz
+  static Future<SabaBizUser?> currentUser() async {
+    return await ParseUser.currentUser() as SabaBizUser?;
+  }
+  
+  // 🔴 يجب عليك التعديل هنا: استبدال هذه الدالة بدالة استعلام SabaBiz الفعلية
+  // (نفترض أن SabaBiz تستخدم QueryBuilder مع كائنها)
+  static QueryBuilder<T> query<T extends SabaBizObject>(T object) {
+    return QueryBuilder<T>(object);
+  }
+}
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -11,7 +35,8 @@ class ProductsScreen extends StatefulWidget {
 }
 
 class _ProductsScreenState extends State<ProductsScreen> {
-  List<ParseObject> products = [];
+  // 🔑 استخدام SabaBizObject بدلاً من ParseObject
+  List<SabaBizObject> products = [];
   bool isLoading = true;
   String? errorMessage;
 
@@ -21,7 +46,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     _fetchProducts();
   }
 
-  // 🔑 تم التعديل: جلب المنتجات بناءً على الشركة (tenantCompany)
+  // 🔑 تم التعديل: جلب المنتجات باستخدام SabaBiz
   Future<void> _fetchProducts() async {
     setState(() {
       isLoading = true;
@@ -29,8 +54,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
     });
 
     try {
-      final currentUser = await ParseUser.currentUser();
+      // 🔑 استخدام SabaBiz.currentUser()
+      final currentUser = await SabaBiz.currentUser();
       if (currentUser == null) {
+        if (!mounted) return;
         setState(() {
           errorMessage = 'يرجى تسجيل الدخول لعرض المنتجات.';
           isLoading = false;
@@ -38,9 +65,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
         return;
       }
       
-      // 🔑 الخطوة 1: جلب كائن الشركة المرتبط بالمستخدم
-      final currentCompany = currentUser.get<ParseObject>('tenantCompany');
+      // 🔑 جلب كائن الشركة المرتبط بالمستخدم
+      // نفترض أن SabaBizObject تستخدم get<T>()
+      final currentCompany = currentUser.get<SabaBizObject>('tenantCompany');
       if (currentCompany == null) {
+        if (!mounted) return;
         setState(() {
           errorMessage = 'خطأ: المستخدم غير مرتبط بأي شركة (Tenant). يرجى التحقق من التسجيل.';
           isLoading = false;
@@ -48,25 +77,31 @@ class _ProductsScreenState extends State<ProductsScreen> {
         return;
       }
       
-      final query = QueryBuilder<ParseObject>(ParseObject('Products'))
+      // 🔑 استخدام SabaBiz.query()
+      final query = SabaBiz.query(SabaBizObject('Products'))
         // 🔑 شرط الفصل بين المستأجرين أصبح بناءً على الشركة
-        ..whereEqualTo('tenantCompany', currentCompany) 
+        // نفترض أن الربط يتم عبر توفير الكائن
+        ..whereEqualTo('tenantCompany', currentCompany)
         ..orderByAscending('name');
 
       final response = await query.query();
 
       if (response.success && response.results != null) {
+        if (!mounted) return;
         setState(() {
-          products = List<ParseObject>.from(response.results!);
+          // 🔑 تحويل النتائج إلى List<SabaBizObject>
+          products = List<SabaBizObject>.from(response.results!);
           isLoading = false;
         });
       } else {
+        if (!mounted) return;
         setState(() {
           errorMessage = response.error?.message ?? 'فشل في جلب المنتجات';
           isLoading = false;
         });
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         errorMessage = 'حدث خطأ: $e';
         isLoading = false;
@@ -74,7 +109,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
-  // 🔑 تم التعديل: إضافة ربط tenantCompany في عملية الحفظ
+  // 🔑 تم التعديل: إضافة المنتج باستخدام SabaBiz
   Future<void> _addProduct() async {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -82,19 +117,20 @@ class _ProductsScreenState extends State<ProductsScreen> {
     );
 
     if (result != null) {
-      final currentUser = await ParseUser.currentUser();
+      // 🔑 استخدام SabaBiz.currentUser()
+      final currentUser = await SabaBiz.currentUser();
       if (currentUser == null) {
           ScaffoldMessenger.of(context).showSnackBar(
-             const SnackBar(content: Text('خطأ: المستخدم غير مسجل الدخول.'), backgroundColor: Colors.red),
+              const SnackBar(content: Text('خطأ: المستخدم غير مسجل الدخول.'), backgroundColor: Colors.red),
           );
           return;
       }
 
-      // 🔑 الخطوة 2: جلب كائن الشركة المرتبط بالمستخدم
-      final currentCompany = currentUser.get<ParseObject>('tenantCompany');
+      // 🔑 جلب كائن الشركة المرتبط بالمستخدم
+      final currentCompany = currentUser.get<SabaBizObject>('tenantCompany');
       if (currentCompany == null) {
           ScaffoldMessenger.of(context).showSnackBar(
-             const SnackBar(content: Text('خطأ: المستخدم غير مرتبط بأي شركة.'), backgroundColor: Colors.red),
+              const SnackBar(content: Text('خطأ: المستخدم غير مرتبط بأي شركة.'), backgroundColor: Colors.red),
           );
           return;
       }
@@ -104,7 +140,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
       });
 
       try {
-        final product = ParseObject('Products')
+        // 🔑 إنشاء كائن جديد من SabaBizObject
+        final product = SabaBizObject('Products')
           ..set('name', result['name'])
           ..set('barcode', result['barcode'])
           ..set('category', result['category'])
@@ -116,11 +153,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ..set('description', result['description'])
           ..set('createdAt', DateTime.now().toIso8601String())
           ..set('updatedAt', DateTime.now().toIso8601String())
-          // 🔑 ربط المنتج بالشركة المالكة
-          ..set('tenantCompany', currentCompany); 
+          // 🔑 ربط المنتج بالشركة المالكة (نفترض أن .toPointer() يعمل أو يمكنك استخدام .id إذا كانت SabaBiz تعتمد على IDs)
+          ..set('tenantCompany', currentCompany);
 
         final response = await product.save();
 
+        if (!mounted) return;
         if (response.success) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -129,7 +167,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             ),
           );
           // 🔑 إعادة جلب المنتجات لإظهار المنتج الجديد فوراً
-          _fetchProducts(); 
+          _fetchProducts();
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -139,6 +177,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           );
         }
       } catch (e) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('حدث خطأ: $e'),
@@ -146,6 +185,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ),
         );
       } finally {
+        if (!mounted) return;
         setState(() {
           isLoading = false;
         });
@@ -153,11 +193,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
-  // ... (باقي الدوال مثل _updateStock, _deleteProduct, _buildBody, etc.)
-
-  Future<void> _updateStock(ParseObject product) async {
+  // 🔑 تم التعديل: تحديث المخزون باستخدام SabaBiz
+  Future<void> _updateStock(SabaBizObject product) async {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
+      // 🔑 استخدام _UpdateStockDialog
       builder: (context) => _UpdateStockDialog(product: product),
     );
 
@@ -182,11 +222,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
       });
       product.set('stockHistory', stockHistory);
 
-      // 🔑 ملاحظة: في أنظمة ERP المتقدمة، يجب أن تولد هذه العملية قيد محاسبي
-      // (Journal Entry) هنا يتم حفظه في كلاس JournalEntry.
-
+      // 🔑 حفظ الكائن
       final response = await product.save();
 
+      if (!mounted) return;
       if (response.success) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -195,11 +234,19 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ),
         );
         _fetchProducts();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('خطأ في التحديث: ${response.error?.message}'),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     }
   }
 
-  Future<void> _deleteProduct(ParseObject product) async {
+  // 🔑 تم التعديل: حذف المنتج باستخدام SabaBiz
+  Future<void> _deleteProduct(SabaBizObject product) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
@@ -207,6 +254,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         
         child: AlertDialog(
           title: const Text('تأكيد الحذف'),
+          // 🔑 استخدام safeGetString
           content: Text('هل أنت متأكد من حذف المنتج "${product.safeGetString('name')}"؟'),
           actions: [
             TextButton(
@@ -225,6 +273,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
     if (confirmed == true) {
       final response = await product.delete();
+      if (!mounted) return;
       if (response.success) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -233,6 +282,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ),
         );
         _fetchProducts();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('خطأ في الحذف: ${response.error?.message}'),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     }
   }
@@ -321,6 +377,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
     return RefreshIndicator(
       onRefresh: _fetchProducts,
+      // 🔑 المنتجات الآن هي List<SabaBizObject>
       child: ListView.builder(
         padding: const EdgeInsets.all(8),
         itemCount: products.length,
@@ -434,7 +491,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     children: [
                       _buildDetailRow('الباركود', barcode),
                       // 🔥 استخدام safeGetDouble
-                      _buildDetailRow('سعر الشراء', '${buyPrice} جنيه'), 
+                      _buildDetailRow('سعر الشراء', '${buyPrice} جنيه'),
                       _buildDetailRow('سعر البيع', '${sellPrice} جنيه'),
                       _buildDetailRow('الحد الأدنى للمخزون', '${minStock.toStringAsFixed(1)} $unit'),
                       if (description.isNotEmpty)
@@ -484,21 +541,26 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
-  void _editProduct(ParseObject product) {
+  // 🔑 استخدام SabaBizObject
+  void _editProduct(SabaBizObject product) {
     // TODO: تنفيذ تعديل المنتج
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('ميزة التعديل قيد التطوير')),
     );
   }
 
-  void _showStockHistory(ParseObject product) {
+  // 🔑 استخدام SabaBizObject
+  void _showStockHistory(SabaBizObject product) {
     // TODO: عرض تاريخ المخزون
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('ميزة تاريخ المخزون قيد التطوير')),
     );
   }
 
   void _showLowStockReport() {
+    // 🔑 المنتجات هي List<SabaBizObject>
     final lowStockProducts = products.where((p) {
       // 🔥 استخدام safeGetDouble
       final stock = p.safeGetDouble('stock');
@@ -545,6 +607,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 }
 
+// 🔑 _AddProductDialog لا تحتاج لتعديلات داخلية في المنطق
 class _AddProductDialog extends StatefulWidget {
   @override
   _AddProductDialogState createState() => _AddProductDialogState();
@@ -709,6 +772,7 @@ class _AddProductDialogState extends State<_AddProductDialog> {
                   'name': _nameController.text,
                   'barcode': _barcodeController.text,
                   'category': _selectedCategory,
+                  // نستخدم double.parse() هنا لأنه تم التحقق من عدم فراغ الحقل في Validator
                   'buyPrice': double.parse(_buyPriceController.text),
                   'sellPrice': double.parse(_sellPriceController.text),
                   'stock': double.parse(_stockController.text),
@@ -726,8 +790,9 @@ class _AddProductDialogState extends State<_AddProductDialog> {
   }
 }
 
+// 🔑 _UpdateStockDialog يستخدم SabaBizObject الآن
 class _UpdateStockDialog extends StatefulWidget {
-  final ParseObject product;
+  final SabaBizObject product;
 
   const _UpdateStockDialog({required this.product});
 
