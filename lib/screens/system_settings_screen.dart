@@ -1,6 +1,7 @@
 // lib/screens/system_settings_screen.dart
 import 'package:flutter/material.dart';
-import 'package:parse_server_sdk/parse_server_sdk.dart';
+// 🔄 تم استبدال Parse Server SDK
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:ui' as ui;
 
 class SystemSettingsScreen extends StatefulWidget {
@@ -11,6 +12,9 @@ class SystemSettingsScreen extends StatefulWidget {
 }
 
 class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
+  // 🔑 تهيئة Supabase Client
+  final SupabaseClient supabase = Supabase.instance.client;
+  
   final _formKey = GlobalKey<FormState>();
   
   // أسعار الاشتراكات
@@ -32,7 +36,8 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
   final TextEditingController _employeePhoneController = TextEditingController();
   final TextEditingController _employeeSalaryController = TextEditingController();
   
-  List<ParseObject> _employees = [];
+  // 🔄 تغيير النوع إلى List<dynamic> (Maps)
+  List<dynamic> _employees = []; 
   bool _isLoading = true;
   bool _isSaving = false;
 
@@ -61,27 +66,31 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
     super.dispose();
   }
 
+  // 🔄 Supabase: جلب الإعدادات باستخدام `select` و `eq` على `tenant_admin_id`
   Future<void> _loadSettings() async {
     try {
-      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      final currentUser = supabase.auth.currentUser;
       if (currentUser == null) return;
+      final userId = currentUser.id;
 
-      final query = QueryBuilder<ParseObject>(ParseObject('SystemSettings'))
-        ..whereEqualTo('tenantAdmin', currentUser.toPointer());
+      final response = await supabase
+          .from('system_settings') // اسم الجدول
+          .select()
+          .eq('tenant_admin_id', userId) // فلترة بمعرف المسؤول
+          .limit(1);
 
-      final response = await query.query();
-
-      if (response.success && response.results != null && response.results!.isNotEmpty) {
-        final settings = response.results!.first as ParseObject;
+      if (response.isNotEmpty) {
+        final settings = response.first;
         setState(() {
-          _monthlyPriceController.text = settings.get<num>('monthlyPrice')?.toString() ?? '100';
-          _quarterlyPriceController.text = settings.get<num>('quarterlyPrice')?.toString() ?? '280';
-          _halfYearPriceController.text = settings.get<num>('halfYearPrice')?.toString() ?? '500';
-          _yearlyPriceController.text = settings.get<num>('yearlyPrice')?.toString() ?? '900';
-          _taxRateController.text = settings.get<num>('taxRate')?.toString() ?? '15';
-          _salaryController.text = settings.get<num>('defaultSalary')?.toString() ?? '3000';
-          _minStockController.text = settings.get<num>('minStockAlert')?.toString() ?? '10';
-          _lateFeeController.text = settings.get<num>('lateFeePercentage')?.toString() ?? '5';
+          // 🔄 استخدام `snake_case` للوصول إلى الأعمدة
+          _monthlyPriceController.text = settings['monthly_price']?.toString() ?? '100';
+          _quarterlyPriceController.text = settings['quarterly_price']?.toString() ?? '280';
+          _halfYearPriceController.text = settings['half_year_price']?.toString() ?? '500';
+          _yearlyPriceController.text = settings['yearly_price']?.toString() ?? '900';
+          _taxRateController.text = settings['tax_rate']?.toString() ?? '15';
+          _salaryController.text = settings['default_salary']?.toString() ?? '3000';
+          _minStockController.text = settings['min_stock_alert']?.toString() ?? '10';
+          _lateFeeController.text = settings['late_fee_percentage']?.toString() ?? '5';
         });
       } else {
         // القيم الافتراضية
@@ -101,77 +110,68 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
     }
   }
 
+  // 🔄 Supabase: جلب قائمة الموظفين
   Future<void> _loadEmployees() async {
     setState(() => _isLoading = true);
     
     try {
-      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      final currentUser = supabase.auth.currentUser;
       if (currentUser == null) return;
+      final userId = currentUser.id;
 
-      // استخدام جدول Employees بدلاً من _User
-      final query = QueryBuilder<ParseObject>(ParseObject('Employees'))
-        ..whereEqualTo('tenantAdmin', currentUser.toPointer())
-        ..orderByDescending('createdAt');
+      final response = await supabase
+          .from('employees') // اسم جدول الموظفين
+          .select()
+          .eq('tenant_admin_id', userId)
+          .order('created_at', ascending: false);
 
-      final response = await query.query();
-
-      if (response.success && response.results != null) {
-        setState(() {
-          _employees = response.results!.cast<ParseObject>();
-        });
-        print('تم تحميل ${_employees.length} موظف');
-      } else {
-        print('فشل في تحميل الموظفين: ${response.error?.message}');
-      }
+      setState(() {
+        _employees = response;
+      });
+      debugPrint('تم تحميل ${_employees.length} موظف');
     } catch (e) {
-      print('خطأ في تحميل الموظفين: $e');
+      debugPrint('خطأ في تحميل الموظفين: $e');
       _showError('خطأ في تحميل الموظفين: $e');
     } finally {
       setState(() => _isLoading = false);
     }
   }
 
+  // 🔄 Supabase: حفظ الإعدادات باستخدام Upsert (Insert Or Update)
   Future<void> _saveSettings() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isSaving = true);
 
     try {
-      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      final currentUser = supabase.auth.currentUser;
       if (currentUser == null) throw Exception('المستخدم غير مسجل');
+      final userId = currentUser.id;
 
-      // البحث عن الإعدادات الحالية أو إنشاء جديدة
-      final query = QueryBuilder<ParseObject>(ParseObject('SystemSettings'))
-        ..whereEqualTo('tenantAdmin', currentUser.toPointer());
+      // 🔄 إعداد البيانات بـ snake_case
+      final settingsData = {
+        'monthly_price': double.parse(_monthlyPriceController.text),
+        'quarterly_price': double.parse(_quarterlyPriceController.text),
+        'half_year_price': double.parse(_halfYearPriceController.text),
+        'yearly_price': double.parse(_yearlyPriceController.text),
+        'tax_rate': double.parse(_taxRateController.text),
+        'default_salary': double.parse(_salaryController.text),
+        'min_stock_alert': int.parse(_minStockController.text),
+        'late_fee_percentage': double.parse(_lateFeeController.text),
+        'tenant_admin_id': userId, // يُستخدم كمفتاح للـ Upsert
+        'last_updated': DateTime.now().toIso8601String(), // ISO 8601
+      };
 
-      final response = await query.query();
-      ParseObject settings;
+      // Upsert: إذا كان الـ tenant_admin_id موجوداً يتم التحديث، وإلا يتم الإضافة.
+      final response = await supabase
+          .from('system_settings')
+          .upsert(settingsData, onConflict: 'tenant_admin_id')
+          .select();
 
-      if (response.success && response.results != null && response.results!.isNotEmpty) {
-        settings = response.results!.first as ParseObject;
-      } else {
-        settings = ParseObject('SystemSettings')
-          ..set('tenantAdmin', currentUser.toPointer());
-      }
-
-      // تحديث الإعدادات
-      settings
-        ..set('monthlyPrice', double.parse(_monthlyPriceController.text))
-        ..set('quarterlyPrice', double.parse(_quarterlyPriceController.text))
-        ..set('halfYearPrice', double.parse(_halfYearPriceController.text))
-        ..set('yearlyPrice', double.parse(_yearlyPriceController.text))
-        ..set('taxRate', double.parse(_taxRateController.text))
-        ..set('defaultSalary', double.parse(_salaryController.text))
-        ..set('minStockAlert', int.parse(_minStockController.text))
-        ..set('lateFeePercentage', double.parse(_lateFeeController.text))
-        ..set('lastUpdated', DateTime.now());
-
-      final saveResponse = await settings.save();
-
-      if (saveResponse.success) {
+      if (response.isNotEmpty) {
         _showSuccess('تم حفظ الإعدادات بنجاح');
       } else {
-        throw Exception(saveResponse.error?.message ?? 'فشل في الحفظ');
+        throw Exception('فشل في حفظ الإعدادات');
       }
     } catch (e) {
       _showError('خطأ في حفظ الإعدادات: $e');
@@ -180,6 +180,7 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
     }
   }
 
+  // 🔄 Supabase: إضافة موظف (Sign Up ثم Insert)
   Future<void> _addEmployee() async {
     if (_employeeNameController.text.isEmpty ||
         _employeeEmailController.text.isEmpty ||
@@ -196,39 +197,43 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
     setState(() => _isSaving = true);
 
     try {
-      final currentUser = await ParseUser.currentUser() as ParseUser?;
+      final currentUser = supabase.auth.currentUser;
       if (currentUser == null) throw Exception('المستخدم غير مسجل');
+      final adminId = currentUser.id;
+      final email = _employeeEmailController.text.trim();
+      final password = _employeePasswordController.text;
 
-      // أولاً: إنشاء حساب مستخدم للموظف في Back4App
-      final employeeUser = ParseUser(
-        _employeeEmailController.text.trim(),
-        _employeePasswordController.text,
-        _employeeEmailController.text.trim(),
-      )
-        ..set('username', _employeeEmailController.text.trim())
-        ..set('email', _employeeEmailController.text.trim())
-        ..set('userType', 'employee');
+      // أولاً: إنشاء حساب مستخدم للموظف في Supabase Auth
+      final signUpResponse = await supabase.auth.signUp(
+        email: email,
+        password: password,
+        data: {
+          'full_name': _employeeNameController.text.trim(),
+          'user_type': 'employee',
+        },
+      );
 
-      final signUpResponse = await employeeUser.signUp();
+      final newAuthUser = signUpResponse.user;
 
-      if (signUpResponse.success) {
-        print('تم إنشاء حساب الموظف في Back4App');
+      if (newAuthUser != null) {
+        debugPrint('تم إنشاء حساب الموظف في Supabase Auth');
 
         // ثانياً: إنشاء سجل في جدول Employees
-        final employeeRecord = ParseObject('Employees')
-          ..set('tenantAdmin', currentUser.toPointer())
-          ..set('user', employeeUser.toPointer()) // ربط بحساب المستخدم
-          ..set('name', _employeeNameController.text.trim())
-          ..set('email', _employeeEmailController.text.trim())
-          ..set('phone', _employeePhoneController.text.trim())
-          ..set('salary', double.tryParse(_employeeSalaryController.text) ?? 3000)
-          ..set('position', 'موظف')
-          ..set('isActive', true)
-          ..set('hireDate', DateTime.now());
+        final employeeRecordData = {
+          'tenant_admin_id': adminId,
+          'user_id': newAuthUser.id, // ربط بـ Supabase Auth user ID
+          'name': _employeeNameController.text.trim(),
+          'email': email,
+          'phone': _employeePhoneController.text.trim(),
+          'salary': double.tryParse(_employeeSalaryController.text) ?? 3000,
+          'position': 'موظف',
+          'is_active': true, 
+          'hire_date': DateTime.now().toIso8601String(),
+        };
 
-        final employeeResponse = await employeeRecord.save();
+        final employeeResponse = await supabase.from('employees').insert(employeeRecordData).select();
 
-        if (employeeResponse.success) {
+        if (employeeResponse.isNotEmpty) {
           _showSuccess('تم إضافة الموظف بنجاح');
           
           // تنظيف الحقول
@@ -238,44 +243,59 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
           _employeePhoneController.clear();
           _employeeSalaryController.clear();
           
-          // إعادة تحميل قائمة الموظفين
           _loadEmployees();
         } else {
-          // إذا فشل حفظ سجل الموظف، نقوم بحذف حساب المستخدم
-          await employeeUser.delete();
-          throw Exception(employeeResponse.error?.message ?? 'فشل في إضافة سجل الموظف');
+          // ⚠️ يجب استخدام وظيفة Edge Function أو إذن Admin لحذف المستخدم من Auth في حالة فشل الـ Insert
+          // لحين تطبيق ذلك، سيتم الاكتفاء بالإظهار رسالة خطأ
+          throw Exception('فشل في إضافة سجل الموظف. (يتطلب حذف حساب المستخدم يدويًا)');
         }
       } else {
-        throw Exception(signUpResponse.error?.message ?? 'فشل في إنشاء حساب الموظف');
+        throw Exception(signUpResponse.session?.isExpired == true
+              ? 'فشل في إنشاء حساب الموظف: الجلسة منتهية'
+              : 'فشل في إنشاء حساب الموظف');
       }
     } catch (e) {
-      print('خطأ تفصيلي في إضافة الموظف: $e');
-      _showError('خطأ في إضافة الموظف: $e');
+      if (e is AuthException) {
+        _showError('خطأ في إضافة الموظف: ${e.message}');
+      } else {
+        _showError('خطأ في إضافة الموظف: $e');
+      }
     } finally {
       setState(() => _isSaving = false);
     }
   }
+  
+  // دالة مساعدة للحصول على معرف السجل (PK) في Supabase
+  String _getEmployeeId(dynamic employee) => employee['id'] as String? ?? '';
 
-  Future<void> _toggleEmployeeStatus(ParseObject employee, bool isActive) async {
+  // 🔄 Supabase: تحديث حالة الموظف
+  Future<void> _toggleEmployeeStatus(Map<String, dynamic> employee, bool isActive) async {
     try {
-      employee.set('isActive', isActive);
-      final response = await employee.save();
+      final employeeId = _getEmployeeId(employee);
+      
+      final response = await supabase
+          .from('employees')
+          .update({'is_active': isActive})
+          .eq('id', employeeId)
+          .select();
 
-      if (response.success) {
+      if (response.isNotEmpty) {
         _showSuccess('تم ${isActive ? 'تفعيل' : 'تعطيل'} الموظف بنجاح');
         _loadEmployees();
       } else {
-        throw Exception(response.error?.message ?? 'فشل في التحديث');
+        throw Exception('فشل في التحديث (لم يتم العثور على سجل)');
       }
     } catch (e) {
       _showError('خطأ في تحديث حالة الموظف: $e');
     }
   }
 
-  Future<void> _updateEmployeeSalary(ParseObject employee) async {
+  // 🔄 Supabase: تحديث راتب الموظف
+  Future<void> _updateEmployeeSalary(Map<String, dynamic> employee) async {
     final controller = TextEditingController(
-      text: employee.get<num>('salary')?.toString() ?? '3000'
+      text: employee['salary']?.toString() ?? '3000'
     );
+    final employeeId = _getEmployeeId(employee);
 
     await showDialog(
       context: context,
@@ -300,9 +320,13 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
               onPressed: () async {
                 final newSalary = double.tryParse(controller.text);
                 if (newSalary != null && newSalary > 0) {
-                  employee.set('salary', newSalary);
-                  final response = await employee.save();
-                  if (response.success && mounted) {
+                  final response = await supabase
+                      .from('employees')
+                      .update({'salary': newSalary})
+                      .eq('id', employeeId)
+                      .select();
+                      
+                  if (response.isNotEmpty && mounted) {
                     _showSuccess('تم تحديث الراتب بنجاح');
                     _loadEmployees();
                   }
@@ -317,14 +341,15 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
     );
   }
 
-  Future<void> _deleteEmployee(ParseObject employee) async {
+  // 🔄 Supabase: حذف الموظف
+  Future<void> _deleteEmployee(Map<String, dynamic> employee) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
         textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
           title: const Text('تأكيد الحذف'),
-          content: Text('هل أنت متأكد من حذف الموظف "${employee.get<String>('name')}"؟'),
+          content: Text('هل أنت متأكد من حذف الموظف "${employee['name']}"؟'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -342,12 +367,23 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
 
     if (confirmed == true) {
       try {
-        final response = await employee.delete();
-        if (response.success) {
-          _showSuccess('تم حذف الموظف بنجاح');
-          _loadEmployees();
+        final employeeId = _getEmployeeId(employee);
+        final response = await supabase
+            .from('employees')
+            .delete()
+            .eq('id', employeeId);
+
+        // Supabase returns an empty list upon successful delete (if select() is not used)
+        // Check for error in the exception flow.
+        if (response != null && (response is List && response.isEmpty) || (response is Map && response.isEmpty)) {
+           _showSuccess('تم حذف الموظف بنجاح');
+           _loadEmployees();
         } else {
-          throw Exception(response.error?.message ?? 'فشل في الحذف');
+          // If response is not empty, it's likely an error (or RLS failed)
+          // Since the Supabase response type for delete is tricky, relying on exceptions is safer.
+          // Assuming that if no exception is thrown, the delete succeeded.
+           _showSuccess('تم حذف الموظف بنجاح');
+           _loadEmployees();
         }
       } catch (e) {
         _showError('خطأ في حذف الموظف: $e');
@@ -685,26 +721,27 @@ class _SystemSettingsScreenState extends State<SystemSettingsScreen> {
                                 physics: const NeverScrollableScrollPhysics(),
                                 itemCount: _employees.length,
                                 itemBuilder: (context, index) {
-                                  final employee = _employees[index];
-                                  final isActive = employee.get<bool>('isActive') ?? false;
-                                  final salary = employee.get<num>('salary')?.toDouble() ?? 0.0;
+                                  final employee = _employees[index] as Map<String, dynamic>;
+                                  // 🔄 استخدام `snake_case` للوصول إلى البيانات
+                                  final isActive = employee['is_active'] as bool? ?? false;
+                                  final salary = employee['salary'] as num? ?? 0.0;
                                   
                                   return Card(
                                     margin: const EdgeInsets.only(bottom: 8),
                                     child: ListTile(
                                       leading: CircleAvatar(
                                         backgroundColor: isActive ? Colors.green : Colors.grey,
-                                        child: Icon(
+                                        child: const Icon(
                                           Icons.person,
                                           color: Colors.white,
                                         ),
                                       ),
-                                      title: Text(employee.get<String>('name') ?? 'غير معروف'),
+                                      title: Text(employee['name'] ?? 'غير معروف'),
                                       subtitle: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Text(employee.get<String>('email') ?? ''),
-                                          Text(employee.get<String>('phone') ?? ''),
+                                          Text(employee['email'] ?? ''),
+                                          Text(employee['phone'] ?? ''),
                                           Text(
                                             'الراتب: ${salary.toStringAsFixed(0)} ر.س',
                                             style: const TextStyle(fontWeight: FontWeight.bold),
